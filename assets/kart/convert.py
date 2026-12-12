@@ -1,0 +1,87 @@
+# Converts kart.obj (CGTrader "3D Kart", 3ds Max export, inches, rotated 45°) into kart-model.js for the game:
+# - turned so the nose points +x, scaled so it's 1.913 m long (Sodi GT5-R), ground at y = 0, centred between the wheels
+# - the 4 wheels (tyre + rim + hub, merged in the source) cut out into their own parts, centred on their hubs
+# - parts grouped by material: paint / black plastic / steel / alu / rubber / engine
+# - the source steering wheel is dropped (the game draws its own, which turns)
+# Run: python3 convert.py   (needs numpy)
+import numpy as np, collections, math, base64, json
+
+SRC, OUT, LENGTH = 'kart.obj', 'kart-model.js', 1.913
+MAT = {  # source group -> material class
+    'Object003': 'paint', 'Object016': 'plastic', 'Object004': 'plastic', 'Shape003': 'plastic', 'Object006': 'plastic',
+    'Object012': 'engine', 'Object005': 'rubber', 'Object027': 'alu', 'Object023': 'alu',
+    'Cylinder001': 'alu', 'Cylinder002': 'alu', 'Cylinder003': 'alu', 'Cylinder004': 'alu', 'Object008': 'plastic',
+}
+DROP = {'Object007', 'Object009'}            # steering wheel rim + hub
+WHEEL_GROUPS = {'Object005', 'Object027', 'Object023', 'Cylinder001', 'Cylinder002', 'Cylinder003', 'Cylinder004'}
+
+V, VT, faces, cur = [], [], collections.defaultdict(list), None
+for line in open(SRC, errors='replace'):
+    t = line.split(None, 1)
+    if not t: continue
+    if t[0] == 'v': V.append(list(map(float, t[1].split()[:3])))
+    elif t[0] == 'vt': VT.append(list(map(float, t[1].split()[:2])))
+    elif t[0] == 'g': cur = t[1].strip()
+    elif t[0] == 'f':
+        f = [tuple(int(x) - 1 if x else -1 for x in (c.split('/') + [''])[:2]) for c in t[1].split()]
+        for i in range(1, len(f) - 1): faces[cur].append((f[0], f[i], f[i + 1]))   # fan-triangulate
+V, VT = np.array(V), np.array(VT if VT else [[0, 0]])
+
+# Turn: rear-axle -> front-axle direction measured in the source (x, z) = (29.5, -29)
+th = math.atan2(-29, 29.5); c, s = math.cos(th), math.sin(th)
+P = np.c_[V[:, 0] * c + V[:, 2] * s, V[:, 1], -V[:, 0] * s + V[:, 2] * c]
+
+# Wheels: cluster the tyre group into 4 by quadrant around its centre
+tyre = np.array(sorted({v for tri in faces['Object005'] for v, _ in tri}))
+mid = (P[tyre].min(0) + P[tyre].max(0)) / 2
+quad = lambda p: (p[0] > mid[0], p[2] > mid[2])
+wheels = {}
+for q in [(1, 0), (1, 1), (0, 0), (0, 1)]:
+    pts = P[tyre[[quad(P[i]) == q for i in tyre]]]
+    lo, hi = pts.min(0), pts.max(0)
+    wheels[q] = dict(centre=(lo + hi) / 2, r=(hi[1] - lo[1]) / 2, w=hi[2] - lo[2])
+
+# Scale + origin: centre x between axles, z between the wheel pairs, ground = lowest tyre point
+k = LENGTH / (P[:, 0].max() - P[:, 0].min())
+ax = np.mean([w['centre'][0] for w in wheels.values()])
+cz = np.mean([w['centre'][2] for w in wheels.values()])
+P = (P - [ax, P[tyre][:, 1].min(), cz]) * k
+for w in wheels.values():
+    w['centre'] = (w['centre'] - [ax, 0, cz]) * k; w['centre'][1] = w['r'] * k; w['r'] *= k; w['w'] *= k
+
+def pack(tris, offset=(0, 0, 0)):
+    keys, idx, out = {}, [], []
+    for tri in tris:
+        for key in tri:
+            if key not in keys: keys[key] = len(keys); out.append(key)
+            idx.append(keys[key])
+    pos = (P[[v for v, _ in out]] - offset).astype(np.float32)
+    uv = VT[[max(t, 0) for _, t in out]].astype(np.float32)
+    b64 = lambda a: base64.b64encode(a.tobytes()).decode()
+    return dict(pos=b64(pos), uv=b64(uv), idx=b64(np.array(idx, np.uint32)))
+
+parts, wheel_tris = collections.defaultdict(list), {q: collections.defaultdict(list) for q in wheels}
+for g, tris in faces.items():
+    if g in DROP: continue
+    for tri in tris:
+        p = P[[v for v, _ in tri]].mean(0)
+        q = min(wheels, key=lambda q: np.hypot(*(p - wheels[q]['centre'])[[0, 2]]))
+        wq = wheels[q]
+        inside = abs(p[0] - wq['centre'][0]) < wq['r'] * 1.05 and p[1] < wq['r'] * 2.05 and abs(p[2] - wq['centre'][2]) < wq['w'] / 2 + 0.01
+        if g in WHEEL_GROUPS and inside: wheel_tris[q][MAT[g]].append(tri)
+        else: parts[MAT.get(g, 'steel')].append(tri)
+
+model = dict(
+    source='CGTrader "3D Kart" (free model), converted by assets/kart/convert.py',
+    parts={m: pack(t) for m, t in parts.items()},
+    wheels=[dict(front=bool(q[0]), right=bool(q[1]), x=float(w['centre'][0]), y=float(w['centre'][1]), z=float(w['centre'][2]),
+                 r=float(w['r']), parts={m: pack(t, w['centre']) for m, t in wheel_tris[q].items()}) for q, w in wheels.items()],
+    seat=[float(v) for v in (P[[v for tri in faces['Object006'] for v, _ in tri]].mean(0))],
+)
+# where the source steering wheel was: centre, radius, and its axis (normal of the rim's plane)
+rim = P[sorted({v for tri in faces['Object007'] for v, _ in tri})]
+ctr = rim.mean(0); nrm = np.linalg.svd(rim - ctr)[2][2]; nrm = nrm if nrm[0] < 0 else -nrm   # axis points back at the driver
+model['steer'] = dict(c=ctr.tolist(), n=nrm.tolist(), r=float(np.linalg.norm(rim - ctr, axis=1).mean()))
+open(OUT, 'w').write('// generated by convert.py\nwindow.KART_MODEL = ' + json.dumps(model) + ';\n')
+print('scale', k, 'wheels', [(q, np.round(w['centre'], 3).tolist(), round(w['r'], 3)) for q, w in wheels.items()],
+      'tris', {m: len(t) for m, t in parts.items()}, 'seat', model['seat'], 'steer', model['steer'])
