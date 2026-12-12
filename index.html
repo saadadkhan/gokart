@@ -109,7 +109,7 @@
       <div class="f">Direction <select id="dir" data-nav><option value="">Normal</option><option value="rev">Reversed</option></select></div>
       <div class="f">Kart <select id="kart" data-nav></select></div>
       <div class="f">Mode <select id="mode" data-nav><option value="practice">Practice</option><option value="session">Rental session · 10 min</option><option value="quali">Qualifying + race</option><option value="race">Race · 5 laps</option></select></div>
-      <div class="f">Opponents <select id="nbots" data-nav><option value="0">None</option><option value="3" selected>3 bots</option><option value="5">5 bots</option><option value="7">7 bots</option></select></div>
+      <div class="f">Opponents <select id="nbots" data-nav><option value="0">None · players only</option><option value="3" selected>3 bots</option><option value="5">5 bots</option><option value="7">7 bots</option></select></div>
       <div class="f">Difficulty <select id="level" data-nav><option value="0.85">Easy</option><option value="0.93" selected>Medium</option><option value="1">Hard</option></select></div>
       <div class="f">Start <select id="start" data-nav><option value="standing">Standing · lights</option><option value="rolling">Rolling</option></select></div>
       <div class="f">Weather <select id="wx" data-nav><option value="dry">Dry</option><option value="wet">Wet</option></select></div>
@@ -1279,7 +1279,7 @@ function spawnBots() {
   for (const e of remotes) Object.assign(e, { mark: undefined, done: null, gap: 0 });
   // standing: 5 red lights 0.6 s apart, then out after a random 0.2-2 s. Rolling: green when the leader reaches the line.
   const hold = G ? G.hold : rnd(0.2, 2), toStart = G ? (G.startAt - performance.now()) / 1000 : 3 + hold;
-  race = isRace ? { t: rolling ? -60 : -toStart, t0: -(3 + hold), rolling, wait: G ? G.startAt : 0, finish: [] } : null;   // t < 0: before the start
+  race = isRace ? { t: rolling ? -60 : -toStart, t0: -(3 + hold), rolling, wait: G ? G.startAt : 0, rid: G?.rid, finish: [] } : null;   // t < 0: before the start
   sess = !G && !isRace && ref?.v && (mode === 'session' || mode === 'quali') ? { kind: mode, len: mode === 'quali' ? Math.max(300, (angel?.time ?? 60) * 2.5) : 600, t: 0 } : null;
   startRaceRec();
   first = [];
@@ -1350,10 +1350,13 @@ function netTick(dt) {
   const idx = id => roster.findIndex(r => r.id === id), mine = idx(net.id);
   if (mine < 0) return;
   if (!net.isHost) return net.sendState('host', new Float32Array(kartState(mine, me)).buffer);
+  if (race && lastGo?.rid && (clkT += 0.05) >= 1) { clkT = 0; net.sendEvent(null, { t: 'clk', rid: lastGo.rid, rt: race.t }); }
   const rows = [kartState(mine, me), ...bots.map((b, i) => kartState(idx('b' + i), b)).filter(r => r[0] >= 0)];
   for (const [id, s] of states) { const i = idx(id); if (i >= 0) { s[0] = i; rows.push(s); } }
   net.sendState(null, new Float32Array(rows.flat()).buffer);
 }
+const goMsg = (extra = {}) => ({ t: 'go', ...lastGo, startIn: lastGo.startAt - performance.now(), roster, ...extra });
+let clkT = 0;
 const netSettings = () => ({ track: $('track').value, dir: $('dir').value, kart: kartCfg.id, wet, mode: $('mode').value, start: $('start').value,
   nbots: $('nbots').value, level: $('level').value, agg: $('agg').value, rental });
 function makeGo() {   // host: who's racing (players + bots), a shuffled grid, and when the lights go out (time for everyone to load)
@@ -1364,7 +1367,7 @@ function makeGo() {   // host: who's racing (players + bots), a shuffled grid, a
   const settings = netSettings(), changed = JSON.stringify(settings) !== JSON.stringify(lastSettings), hold = rnd(0.2, 2);
   lastSettings = settings;
   const load = changed ? ((T.def?.lapM ?? 0) > 2000 ? 10 : 5) : 2;
-  return { mode: settings.mode === 'race' ? 'race' : 'practice', slots: Object.fromEntries(ids.map((id, i) => [id, i])), hold, startAt: performance.now() + (load + 3 + hold) * 1000, settings };
+  return { mode: settings.mode === 'race' ? 'race' : 'practice', slots: Object.fromEntries(ids.map((id, i) => [id, i])), hold, startAt: performance.now() + (load + 3 + hold) * 1000, settings, rid: Math.random().toString(36).slice(2, 8) };
 }
 function applySettings(s) {   // player: load the host's session (one reset at the end)
   holdReset = true;
@@ -1382,7 +1385,7 @@ function onNetEvent(p, m) {
       const used = roster.map(r => r.color);
       roster.push({ id: p.id, name: p.name, kind: 'human', color: HUMAN_COLORS.find(c => !used.includes(c)) ?? 0xffffff });
       syncRemotes(); net.sendEvent(null, { t: 'roster', roster });
-      net.sendEvent(p.id, { t: 'go', ...(lastGo ?? makeGo()), ...(race ? { mode: 'practice', slots: {} } : {}), roster });
+      net.sendEvent(p.id, goMsg(race ? { mode: 'practice', slots: {}, rid: null } : {}));
       flash = { until: simT + 3, color: '#3ee060', text: `${p.name} joined` }; mpUI();
     }
     return;
@@ -1390,8 +1393,14 @@ function onNetEvent(p, m) {
   if (m.t === 'roster') { roster = m.roster; syncRemotes(); mpUI(); }
   if (m.t === 'go') {
     roster = m.roster; syncRemotes(); applySettings(m.settings);
-    mpGo = { ...m, startAt: m.startAt - (net.peers.get('host')?.offset ?? 0) };   // host clock -> ours
+    const h = net.peers.get('host');
+    mpGo = { ...m, startAt: performance.now() + m.startIn - (h?.bestRtt ?? h?.rtt ?? 0.05) * 500 };   // 'in X ms' (minus the trip): no clock offset needed
     netApplying = true; try { reset(); } finally { netApplying = false; }
+    mpUI();
+  }
+  if (m.t === 'clk' && race && race.rid === m.rid) {   // the host's race clock, every second: stay within ~30 ms of it (slow frames, late loads)
+    const h = net.peers.get('host'), target = m.rt + (h?.bestRtt ?? h?.rtt ?? 0.05) / 2;   // quickest ping = the real trip (no frame waits)
+    if (Math.abs(race.t - target) > 0.01) race.t = target;
   }
   if (m.t === 'green' && race?.rolling && race.t < 0) { race.t = (net.peers.get('host')?.rtt ?? 0) / 2; flagMsg = { kind: 'green', text: 'GREEN · GO', until: simT + 2.5 }; }
 }
@@ -1403,6 +1412,7 @@ function mpUI() {
   const ping = r => { const q = net.isHost ? net.peers.get(r.id) : r.id === 'host' && net.peers.get('host'); return q ? ` <span style="color:#789">${Math.round(q.rtt * 1000)} ms</span>` : ''; };
   $('mpinfo').innerHTML = `Room <b style="font:900 22px ui-monospace,monospace;letter-spacing:3px;color:var(--gold)">${esc(net.code)}</b> &nbsp;` +
     (net.isHost ? 'You host: set the session above, then <b>↻ Restart</b> starts everyone. Keep this tab in front (it runs the bots and the start).' : 'The host sets the session and starts each race.') + '<br>' +
+    `<span style="color:#9ab">Session: ${esc($('track').selectedOptions[0]?.text ?? '')}${$('dir').value ? ' (reversed)' : ''} · ${esc($('kart').selectedOptions[0]?.text ?? '')} · ${esc($('mode').selectedOptions[0]?.text ?? '')} · ${wet ? 'wet' : 'dry'} · ${roster.filter(r => r.kind === 'bot').length || 'no'} bots</span><br>` +
     roster.filter(r => r.kind === 'human').map(r => `<span style="color:#${r.color.toString(16).padStart(6, '0')}">●</span> ${esc(r.name)}${r.id === net.id ? ' (you)' : ''}${r.id === 'host' ? ' · host' : ''}${ping(r)}`).join(' &nbsp; ');
 }
 async function goOnline(joining) {
@@ -1527,7 +1537,7 @@ function reset() {
   loadBest();
   if (net?.isHost) mpGo = makeGo();
   spawnBots();
-  if (net?.isHost) { syncRemotes(); net.sendEvent(null, { t: 'go', ...lastGo, roster }); }
+  if (net?.isHost) { syncRemotes(); net.sendEvent(null, goMsg()); }
 }
 function setTrack(t, def = null) { T = t; T.def = def; buildWorld(); applyTime(); buildRacingLine(); reset(); }
 function selectTrack(id) {
@@ -1931,7 +1941,7 @@ function render(on, inp, dt) {
   if (mini.width !== Math.round(T.w * s * dpr)) { mini.width = Math.round(T.w * s * dpr); mini.height = Math.round(T.h * s * dpr); mini.style.width = T.w * s + 'px'; mini.style.height = T.h * s + 'px'; }
   mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   mctx.clearRect(0, 0, T.w * s, T.h * s); mctx.drawImage(T.map, 0, 0, T.w * s, T.h * s);
-  for (const b of bots) { mctx.fillStyle = '#' + b.color.toString(16).padStart(6, '0'); mctx.beginPath(); mctx.arc(b.k.x / T.mpp * s, b.k.y / T.mpp * s, 3, 0, 7); mctx.fill(); }
+  for (const b of [...bots, ...remotes.filter(e => e.pkt)]) { mctx.fillStyle = '#' + b.color.toString(16).padStart(6, '0'); mctx.beginPath(); mctx.arc(b.k.x / T.mpp * s, b.k.y / T.mpp * s, 3, 0, 7); mctx.fill(); }
   mctx.fillStyle = '#f33'; mctx.beginPath(); mctx.arc(kart.x / T.mpp * s, kart.y / T.mpp * s, 4, 0, 7); mctx.fill();
   mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.stroke();
   if (track && ref) {   // corner numbers + sector cuts
@@ -1944,7 +1954,7 @@ function render(on, inp, dt) {
   // lap panel
   const pos = race ? standings().indexOf(me) + 1 : null;
   $('posw').style.display = race ? '' : 'none';
-  if (race) $('pos').innerHTML = `${pos}<small style="font-size:16px;color:#9ab">/${bots.length + 1}</small>`;
+  if (race) $('pos').innerHTML = `${pos}<small style="font-size:16px;color:#9ab">/${racers().length}</small>`;
   $('laplbl').textContent = race ? 'LAP' : sess ? (sess.kind === 'quali' ? 'LAP · QUALIFYING' : 'LAP · SESSION') : 'LAP · PRACTICE';
   const tw = kart.tw ?? 0, mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   $('info').innerHTML = [sess && !sess.done ? `${sess.kind === 'quali' ? 'QUALIFYING' : 'SESSION'} <b>${sess.flag ? '🏁' : mmss(sess.len - sess.t)}</b>` : '',
@@ -1969,8 +1979,9 @@ function render(on, inp, dt) {
   $('minitel').style.display = showMiniTel ? 'block' : 'none';
   if (showMiniTel) drawMiniTel(v, inp);
   // Timing tower: race = position, gap to leader, best lap; practice = ranked by best lap
-  $('tower').style.display = bots.length ? 'block' : 'none';
-  if (bots.length) {
+  const field = racers().length > 1;   // bots and/or other players
+  $('tower').style.display = field ? 'block' : 'none';
+  if (field) {
     const rows = race ? standings() : racers().sort((a, b) => (a.best ?? Infinity) - (b.best ?? Infinity));
     const col = e => e === me ? '#ff3b30' : '#' + (e.color ?? 0xffffff).toString(16).padStart(6, '0');
     $('tower').innerHTML = `<div class="hd">${race ? 'RACE · GAP' : sess?.kind === 'quali' ? 'QUALIFYING · BEST LAP' : 'PRACTICE · BEST LAP'}</div>` + rows.map((e, i) =>
