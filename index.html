@@ -1309,9 +1309,27 @@ function syncRemotes() {   // one remote kart per roster entry we don't drive ou
     const M = buildKart({ ...P, color: r.color }); scene.add(M.root);
     return { id: r.id, color: r.color, M, k: createKart(0, -1e4, 0), lap: 0, idx: 0, score: 0, remote: true };
   })());
-  for (const e of remotes) if (!next.includes(e)) disposeModel(e.M);
+  for (const e of remotes) if (!next.includes(e)) { if (e.tag) { e.tag.material.map.dispose(); e.tag.material.dispose(); } disposeModel(e.M); }
   remotes = next;
-  for (const e of remotes) { const r = roster.find(r => r.id === e.id); e.name = r.name; e.human = r.kind === 'human'; }
+  for (const e of remotes) {
+    const r = roster.find(r => r.id === e.id); e.name = r.name; e.human = r.kind === 'human';
+    if (e.human && !e.tag) { e.tag = nameTag(e.name, e.color); e.M.root.add(e.tag); }
+  }
+}
+// Name tag over another player's kart: drawn on a canvas (a name is text, never HTML), always facing the camera,
+// seen through other karts, about the same size on screen at any distance, faded out past ~70 m.
+function nameTag(name, color) {
+  const [c, g] = canvas(256, 64);
+  let size = 34; do g.font = `800 ${size}px system-ui`; while (g.measureText(name).width > 196 && --size > 16);
+  const w = g.measureText(name).width + 46, x0 = (256 - w) / 2;
+  g.fillStyle = '#0b1220d0'; g.beginPath(); g.roundRect(x0, 8, w, 48, 12); g.fill();
+  g.fillStyle = '#' + color.toString(16).padStart(6, '0'); g.beginPath(); g.roundRect(x0 + 12, 20, 9, 24, 3); g.fill();
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(name, x0 + 31, 33);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false }));
+  s.userData.shared = true;   // (sprite geometry is shared by three.js: disposeModel must not free it)
+  s.position.y = 1.55; s.renderOrder = 10; s.scale.set(1.6, 0.4, 1);
+  return s;
 }
 function applyState(a, o) {
   const r = roster[a[o]]; if (!r || r.id === net.id) return;
@@ -1908,7 +1926,15 @@ function render(on, inp, dt) {
   const fx = Math.cos(kart.psi), fz = Math.sin(kart.psi);
   poseKart(K, kart, dt);
   for (const b of bots) poseKart(b.M, b.k, dt);
-  for (const e of remotes) poseKart(e.M, e.k, dt);
+  for (const e of remotes) {
+    poseKart(e.M, e.k, dt);
+    if (e.tag) {
+      // ~constant size on screen (0.16 m wide per metre away): small beside you, readable far off
+      const d = camera.position.distanceTo(e.M.root.position), w = Math.min(4, Math.max(0.4, d * 0.16));
+      e.tag.visible = d < 70; e.tag.material.opacity = Math.min(1, (70 - d) / 20, 0.5 + d / 12); e.tag.scale.set(w, w / 4, 1);
+      e.tag.position.y = 1.35 + w * 0.15;
+    }
+  }
   const lt = laps.start == null ? null : simT - laps.start;
   if (ghosts.best) { poseGhost(ghosts.best, ghostMode & 1 ? best?.poses : null, lt, dt); poseGhost(ghosts.angel, ghostMode & 2 ? angel?.poses : null, lt, dt); }
   for (const o of lineGroup.children) if (o.name === 'angel') o.visible = showLine && !!(ghostMode & 2);
