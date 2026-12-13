@@ -5,7 +5,9 @@
 //   GET  ?room=CODE&exists=1           -> { ok }  (room is open)
 //   POST { room, to, msg }             -> { ok }  (queue a message for 'to')
 //   GET  ?room=CODE&me=ID              -> { msgs } (and empties the queue)
-//   GET  ?ice=1                        -> { iceServers } (STUN, + TURN from env ICE_SERVERS JSON if set)
+//   GET  ?ice=1                        -> { iceServers } (STUN + TURN relay, see below)
+// TURN (needed on mobile data / carrier NAT): set TURN_KEY_ID + TURN_KEY_API_TOKEN (Cloudflare Realtime TURN key)
+// and every player gets 6-hour credentials; or put any provider's servers in env ICE_SERVERS as JSON.
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 const TTL = 3 * 3600;
@@ -35,7 +37,16 @@ module.exports = async function handler(req, res) {
     const q = req.query ?? Object.fromEntries(new URL(req.url, 'http://x').searchParams);
     if (req.method === 'GET' && q.ice) {
       let extra = []; try { extra = JSON.parse(process.env.ICE_SERVERS || '[]'); } catch {}
-      return send(res, 200, { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }, ...extra] });
+      const { TURN_KEY_ID: id, TURN_KEY_API_TOKEN: key } = process.env;
+      if (id && key) {
+        try {
+          const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(id)}/credentials/generate-ice-servers`,
+            { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 6 * 3600 }) });
+          if (r.ok) extra.push(...(await r.json()).iceServers);
+          else console.error('TURN credentials failed', r.status, await r.text());
+        } catch (e) { console.error('TURN credentials failed', e); }
+      }
+      return send(res, 200, { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, ...extra], turn: extra.some(s => [].concat(s.urls).some(u => u.startsWith('turn'))) });
     }
     const b = req.method === 'POST' ? (typeof req.body === 'string' ? JSON.parse(req.body) : req.body ?? {}) : {};
     const room = (q.room ?? b.room ?? '').toUpperCase();

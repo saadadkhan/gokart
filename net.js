@@ -10,7 +10,7 @@ const Net = (() => {
   const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';   // no I / L / O: easy to read out
   const gathered = pc => new Promise(r => {
     if (pc.iceGatheringState === 'complete') return r();
-    const t = setTimeout(r, 2500);
+    const t = setTimeout(r, 4000);   // relay (TURN) candidates can take a few seconds on mobile data
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } });
   });
   async function makePeer(id, name, N) {
@@ -87,7 +87,7 @@ const Net = (() => {
     }
     if (!p.pc.remoteDescription) { p.pc.close(); throw new Error('the host did not answer'); }
     for (let i = 0; i < 60 && !N.peers.has('host'); i++) await sleep(250);
-    if (!N.peers.has('host')) { p.pc.close(); throw new Error('could not connect directly to the host (a relay / TURN server is needed on this network)'); }
+    if (!N.peers.has('host')) { p.pc.close(); throw new Error('could not connect to the host: this network needs a relay (TURN) server (set TURN_KEY_ID / TURN_KEY_API_TOKEN on Vercel)'); }
     return N;
   }
   return { host, join };

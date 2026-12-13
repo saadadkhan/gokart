@@ -5,3 +5,4 @@ node_modules/
 .env*
 # third-party news/blog photos used only as modelling references: not ours to republish
 assets/reference/
+.vercel
