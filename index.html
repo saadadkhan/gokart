@@ -35,6 +35,13 @@
   #banner small { font: 600 18px ui-monospace, monospace; font-style: normal }
   #analysis { top: 60px; left: 12px; font: 13px ui-monospace, monospace; white-space: pre; display: none; max-height: calc(100vh - 260px); overflow: auto; z-index: 1 }
   /* ---------- menu ---------- */
+  #menu .grid.two { grid-template-columns: 1.4fr 1fr; align-items: start }
+  #menu .top { display: flex; align-items: center; justify-content: space-between; gap: 12px } #menu .top .pcb { width: auto; margin: 0; padding: 8px 14px }
+  #menu details { margin-top: 16px } #menu summary { cursor: pointer; color: #9ab; font: 700 12px system-ui; letter-spacing: 2px; padding: 6px 0; margin-bottom: 8px }
+  #who { position: fixed; inset: 0; z-index: 7; display: none; place-items: center; background: #05070bf5 }
+  #who form { background: #ffffff0a; border: 1px solid var(--line); border-radius: 12px; padding: 22px 26px; width: min(360px, 90vw); display: grid; gap: 12px; color: #cdd; font-size: 14px }
+  #who input { background: #151a22; color: #fff; border: 1px solid #ffffff2a; border-radius: 6px; padding: 10px; font: 16px system-ui; width: 100%; box-sizing: border-box }
+  #who h2 { margin: 0; font: 900 italic 30px system-ui; color: #fff } #who small { color: #789; font-size: 11px }
   #menu { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; background: radial-gradient(ellipse at 30% 20%, #1a0f12e8, #05070bf2 70%) }
   #menu .wrap { width: min(1100px, 94vw); max-height: 94vh; overflow: auto }
   #menu h1 { margin: 0; font: 900 italic 56px system-ui; letter-spacing: 1px } #menu h1 span { color: var(--acc) }
@@ -101,20 +108,45 @@
 </div></div>
 
 <div id="menu"><div class="wrap" id="mainwrap">
-  <h1>KART<span>SIM</span></h1>
+  <div class="top"><h1>KART<span>SIM</span></h1><button class="pcb" data-nav id="whobtn"></button></div>
   <div class="sub">SODI GT5-R · PRACTICE · RACE · TELEMETRY</div>
-  <div class="grid">
-    <div class="card"><h3>SESSION</h3>
+  <div class="grid two">
+    <div class="card"><h3>RACE</h3>
       <div class="f">Track <select id="track" data-nav></select></div>
-      <div class="f">Direction <select id="dir" data-nav><option value="">Normal</option><option value="rev">Reversed</option></select></div>
-      <div class="f">Kart <select id="kart" data-nav></select></div>
       <div class="f">Mode <select id="mode" data-nav><option value="practice">Practice</option><option value="session">Rental session · 10 min</option><option value="quali">Qualifying + race</option><option value="race">Race · 5 laps</option></select></div>
       <div class="f">Opponents <select id="nbots" data-nav><option value="0">None · players only</option><option value="3" selected>3 bots</option><option value="5">5 bots</option><option value="7">7 bots</option></select></div>
       <div class="f">Difficulty <select id="level" data-nav><option value="0.85">Easy</option><option value="0.93" selected>Medium</option><option value="1">Hard</option></select></div>
-      <div class="f">Start <select id="start" data-nav><option value="standing">Standing · lights</option><option value="rolling">Rolling</option></select></div>
       <div class="f">Weather <select id="wx" data-nav><option value="dry">Dry</option><option value="wet">Wet</option></select></div>
-      <div class="f">Your weight <select id="kg" data-nav></select></div>
+      <button class="tg" data-nav data-t="night">Time of day <i></i></button>
+      <button class="tg" data-nav data-t="cam">Camera <i></i></button>
+    </div>
+    <div class="card"><h3>RACE FRIENDS ONLINE</h3>
+      <div id="mpidle" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="mpcode" type="text" maxlength="4" placeholder="CODE" style="width:90px;text-transform:uppercase;letter-spacing:3px">
+        <button class="sec" id="mpjoin" data-nav style="padding:8px 14px">Join</button>
+        <span style="color:#789;font-size:13px">or</span>
+        <button class="sec" id="mphost" data-nav style="padding:8px 14px">Host a room</button>
+      </div>
+      <div id="mplive" style="display:none"><div id="mpinfo" style="font-size:13px;color:#cdd;line-height:1.8"></div>
+        <button class="sec" id="mpleave" data-nav style="margin-top:6px;padding:6px 14px">Leave room</button></div>
+      <div id="mpmsg" style="font-size:12px;color:var(--gold);margin-top:6px"></div>
+    </div>
+  </div>
+  <div class="acts">
+    <button class="go" id="drive" data-nav>▶ DRIVE</button>
+    <button class="sec" id="restart" data-nav>↻ Restart</button>
+    <button class="sec" id="rescue" data-nav>↺ Back on track</button>
+    <button class="sec" id="anabtn" data-nav>📊 Analysis</button>
+    <button class="sec" id="telbtn" data-nav>📈 Races &amp; telemetry</button>
+  </div>
+  <details id="more"><summary data-nav>More settings · controls</summary>
+  <div class="grid">
+    <div class="card"><h3>SESSION</h3>
+      <div class="f">Direction <select id="dir" data-nav><option value="">Normal</option><option value="rev">Reversed</option></select></div>
+      <div class="f">Kart <select id="kart" data-nav></select></div>
+      <div class="f">Start <select id="start" data-nav><option value="standing">Standing · lights</option><option value="rolling">Rolling</option></select></div>
       <div class="f">Bot style <select id="agg" data-nav><option value="1" selected>Aggressive</option><option value="0">Clean</option></select></div>
+      <div class="f">Your weight <select id="kg" data-nav></select></div>
       <div class="f">Own track <input type="file" id="file" accept="image/*" style="font-size:11px;color:#9ab"></div>
       <span id="custom">
         <div class="f">Width (m) <input id="tw" type="number" value="8" min="3" max="25"></div>
@@ -123,8 +155,6 @@
     </div>
     <div class="card"><h3>VIEW · FEEL · AIDS</h3>
       <div class="f">Ghost <select id="ghost" data-nav><option value="0">Off</option><option value="1">My best</option><option value="2">Angel</option><option value="3" selected>Best + angel</option></select></div>
-      <button class="tg" data-nav data-t="night">Time of day <i></i></button>
-      <button class="tg" data-nav data-t="cam">Camera <i></i></button>
       <button class="tg" data-nav data-t="line">Racing line <i></i></button>
       <button class="tg" data-nav data-t="shake">Camera shake <i></i></button>
       <button class="tg" data-nav data-t="rumble">Controller rumble <i></i></button>
@@ -157,27 +187,9 @@
       <button class="pcb" data-nav id="padcfgbtn" style="margin-top:8px">🎮 Configure controller / wheel <i id="padstat" style="font-style:normal;color:#789"></i></button>
       <div id="spec" class="box"></div>
     </div>
-    <div class="card" style="grid-column: 1 / -1"><h3>MULTIPLAYER · RACE FRIENDS ONLINE</h3>
-      <div id="mpidle" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <span style="color:#cdd;font-size:13px">Your name</span><input id="mpname" type="text" maxlength="12" placeholder="Name" style="width:150px">
-        <button class="sec" id="mphost" data-nav style="padding:8px 16px">Host a room</button>
-        <span style="color:#789;font-size:13px">or</span>
-        <input id="mpcode" type="text" maxlength="4" placeholder="CODE" style="width:100px;text-transform:uppercase;letter-spacing:3px">
-        <button class="sec" id="mpjoin" data-nav style="padding:8px 16px">Join</button>
-      </div>
-      <div id="mplive" style="display:none"><div id="mpinfo" style="font-size:13px;color:#cdd;line-height:1.9"></div>
-        <button class="sec" id="mpleave" data-nav style="margin-top:6px;padding:8px 16px">Leave room</button></div>
-      <div id="mpmsg" style="font-size:12px;color:var(--gold);margin-top:6px"></div>
-    </div>
   </div>
-  <div class="acts">
-    <button class="go" id="drive" data-nav>▶ DRIVE</button>
-    <button class="sec" id="restart" data-nav>↻ Restart</button>
-    <button class="sec" id="rescue" data-nav>↺ Back on track</button>
-    <button class="sec" id="anabtn" data-nav>📊 Analysis</button>
-    <button class="sec" id="telbtn" data-nav>📈 Races &amp; telemetry</button>
-    <span class="hint">Sessions start paused here · changing settings restarts</span>
-  </div>
+  <div class="hint" style="margin-top:8px">Sessions start paused here · changing settings restarts</div>
+  </details>
 </div>
 <div class="wrap" id="padcfg" style="display:none">
   <div class="sub" id="pcdev">NO CONTROLLER · PRESS ANY BUTTON ON IT</div>
@@ -195,6 +207,14 @@
     <span class="hint">Wheels / separate pedal boxes work: bind each control on its device · Esc cancels a bind</span>
   </div>
 </div></div>
+
+<div id="who"><form id="whoform">
+  <h2>WHO'S DRIVING?</h2>
+  <label>Name <input id="whoname" type="text" maxlength="12" required autocomplete="nickname"></label>
+  <label>Weight (kg, in race gear) <input id="whokg" type="number" min="40" max="130" step="1" required></label>
+  <button class="go" type="submit" style="background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px;font:900 italic 20px system-ui;cursor:pointer">LET'S GO</button>
+  <small>Your weight sets the kart's total mass. Name, weight and lap times are saved to improve the sim.</small>
+</form></div>
 
 <script src="karts.js"></script>
 <script src="physics.js"></script>
@@ -826,6 +846,8 @@ function startRaceRec() {
 function recordLap() {
   const lap = { n: laps.n, time: +laps.last.toFixed(3), sectors: lastStats.sectors.map(x => +x.toFixed(3)),
     segs: lastStats.segs.map(s => +s.time.toFixed(3)), tele: perMetre(lapLog, track.N, laps.last), date: new Date().toISOString() };
+  logData('lap', { ...lap, track: T.def?.id ?? 'custom', rev: !!$('dir').value, kart: P.id, kartNo: PM.no ?? null, mode: $('mode').value, race: !!race,
+    wet, night, online: net?.code ?? null, field: racers().length, level: +$('level').value, input: padGp ? 'pad' : 'kb', angel: angel ? +angel.time.toFixed(3) : null, N: track.N });
   if (raceRec && !raceRec.saved) { raceRec.laps.push(lap); if (raceRec.finish) saveRace('Finished'); }
   else sessionLaps = [{ ...lap, track: T.def?.id, kart: P.id, mode: race ? 'race' : 'practice',
     segsDef: track.segs.map(s => ({ name: s.name, a: s.a, b: s.b, apex: s.apex })), N: track.N,
@@ -1207,7 +1229,7 @@ function menuPad(tap, gp) {   // D-pad focus, left/right changes a select, A pre
   const el = document.activeElement;
   if ((tap(14) || tap(15)) && el?.tagName === 'SELECT') { el.selectedIndex = (el.selectedIndex + (tap(15) ? 1 : el.length - 1)) % el.length; el.dispatchEvent(new Event('change')); el.focus(); }
   if ((tap(14) || tap(15)) && el?.type === 'range') { tap(15) ? el.stepUp() : el.stepDown(); el.dispatchEvent(new Event('input')); }
-  if (tap(0) && el?.tagName === 'BUTTON') el.click();
+  if (tap(0) && (el?.tagName === 'BUTTON' || el?.tagName === 'SUMMARY')) el.click();
   if (tap(1) || tap(9)) cfgOpen ? closePadCfg() : closeMenu();
 }
 
@@ -1439,7 +1461,7 @@ function mpUI() {
     roster.filter(r => r.kind === 'human').map(r => `<span style="color:#${r.color.toString(16).padStart(6, '0')}">●</span> ${esc(r.name)}${r.id === net.id ? ' (you)' : ''}${r.id === 'host' ? ' · host' : ''}${ping(r)}`).join(' &nbsp; ');
 }
 async function goOnline(joining) {
-  const name = ($('mpname').value.trim() || 'Player').slice(0, 12); localStorage.setItem('kartsim:name', name);
+  const name = driverName || 'Player';
   if (!location.protocol.startsWith('http')) return mpMsg('Multiplayer needs the game on a web address: the Vercel link, or run  node tools/devserver.js  and open http://localhost:8080');
   if (joining && !/^[A-Za-z]{4}$/.test($('mpcode').value.trim())) return mpMsg('Type the 4-letter room code first');
   mpMsg(joining ? 'Connecting…' : 'Opening a room…');
@@ -1466,7 +1488,6 @@ function leaveRoom(why) {
   if (why) flash = { until: simT + 4, color: '#ffd21a', text: why };
   reset();
 }
-$('mpname').value = localStorage.getItem('kartsim:name') ?? '';
 $('mphost').onclick = () => goOnline(false); $('mpjoin').onclick = () => goOnline(true); $('mpleave').onclick = () => leaveRoom();
 addEventListener('pagehide', () => net?.close());
 const PACE = 30 / 3.6;   // rolling-start formation speed
@@ -1627,7 +1648,34 @@ const cycleGhost = () => { ghostMode = (ghostMode + 1) % 4; $('ghost').value = g
 for (const id of ['mode', 'nbots', 'level', 'agg', 'start']) $(id).onchange = () => reset();
 for (let kg = 40; kg <= 130; kg++) $('kg').add(new Option(`${kg} kg`, kg));
 $('kg').value = driverKg;
-$('kg').onchange = e => { driverKg = +e.target.value; localStorage.setItem('kartsim:kg', driverKg); setKart(kartCfg.id); };
+$('kg').onchange = e => { driverKg = +e.target.value; localStorage.setItem('kartsim:kg', driverKg); setKart(kartCfg.id); whoLabel(); logData('driver'); };
+
+// ================= driver + data log: sent to /api/log for our own analysis, never shown in the game =================
+let driverName = localStorage.getItem('kartsim:name') || '', logStarted = false;
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const PID = localStorage.getItem('kartsim:pid') || uid(), SID = uid();   // PID = this browser, SID = this visit
+localStorage.setItem('kartsim:pid', PID);
+function logData(kind, data = {}) {   // fire and forget
+  if (!location.protocol.startsWith('http') || !driverName) return;
+  const body = JSON.stringify({ kind, sid: SID, pid: PID, name: driverName, kg: driverKg, ...data });
+  if (kind === 'end') navigator.sendBeacon?.('/api/log', body);
+  else fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: body.length < 60000 }).catch(() => {});
+}
+function logStart() { if (logStarted || !driverName) return; logStarted = true; logData('start', { ua: navigator.userAgent, screen: `${screen.width}x${screen.height}`, ref: document.referrer || null }); }
+const whoLabel = () => $('whobtn').textContent = `👤 ${driverName} · ${driverKg} kg ✎`;
+function showWho() { $('whoname').value = driverName; $('whokg').value = driverKg; $('who').style.display = 'grid'; $('whoname').focus(); }
+$('whoform').onsubmit = e => {
+  e.preventDefault();
+  driverName = $('whoname').value.trim().slice(0, 12) || 'Player'; localStorage.setItem('kartsim:name', driverName);
+  const kg = Math.round(Math.min(130, Math.max(40, +$('whokg').value || 75)));
+  if (kg !== driverKg) { driverKg = kg; localStorage.setItem('kartsim:kg', kg); $('kg').value = kg; setKart(kartCfg.id); }
+  $('who').style.display = 'none'; whoLabel();
+  logStarted ? logData('driver') : logStart();
+};
+$('whobtn').onclick = showWho;
+whoLabel(); driverName ? logStart() : showWho();
+setInterval(() => logData('ping', { driving: !menuOpen && !document.hidden, track: T.def?.id ?? null, online: net?.code ?? null }), 60000);
+addEventListener('pagehide', () => logData('end'));
 $('wx').value = wet ? 'wet' : 'dry';
 $('wx').onchange = e => { wet = e.target.value === 'wet'; localStorage.setItem('kartsim:wet', wet ? '1' : '0'); setKart(kartCfg.id); applyTime(); };
 $('file').onchange = e => {
@@ -1667,7 +1715,7 @@ pick.onpointerup = e => {
 $('tol').onchange = $('tw').onchange = () => selectTrack('custom');
 
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;   // typing a name / room code
+  if (e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'number')) return;   // typing a name / weight / room code
   keys[e.code] = true;
   if (cfgOpen && e.code === 'Escape') { if (capture) { capture = null; renderPadCfg(); } else closePadCfg(); return; }
   if (e.code === 'KeyR') reset();

@@ -24,15 +24,18 @@ async function redis(cmds) {   // [[cmd, ...args], ...] -> [result, ...], in one
     if (c === 'EXISTS') return get(k) !== undefined ? 1 : 0;
     if (c === 'RPUSH') { const l = get(k) ?? []; l.push(a[0]); mem.set(k, { v: l, exp: now + TTL * 1000 }); return l.length; }
     if (c === 'EXPIRE') return 1;
-    if (c === 'LRANGE') return get(k) ?? [];
+    if (c === 'LRANGE') return (get(k) ?? []).slice(a[0], a[1] === -1 ? undefined : a[1] + 1);
+    if (c === 'LLEN') return (get(k) ?? []).length;
     if (c === 'DEL') { mem.delete(k); return 1; }
   });
 }
 
+module.exports = handler; module.exports.redis = redis;   // api/log.js shares the store
+
 const ok = s => typeof s === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(s);
 function send(res, code, body) { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(body)); }
 
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   try {
     const q = req.query ?? Object.fromEntries(new URL(req.url, 'http://x').searchParams);
     if (req.method === 'GET' && q.ice) {
