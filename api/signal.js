@@ -8,8 +8,9 @@
 //   GET  ?ice=1                        -> { iceServers } (STUN + TURN relay, see below)
 // TURN (needed on mobile data / carrier NAT): set TURN_KEY_ID + TURN_KEY_API_TOKEN (Cloudflare Realtime TURN key)
 // and every player gets 6-hour credentials; or put any provider's servers in env ICE_SERVERS as JSON.
-const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const envEnd = suf => process.env[Object.keys(process.env).find(k => k.endsWith(suf))];   // the integration may prefix them (KARITING_KV_...)
+const URL_ = envEnd('KV_REST_API_URL') || envEnd('UPSTASH_REDIS_REST_URL');
+const TOKEN = envEnd('KV_REST_API_TOKEN') || envEnd('UPSTASH_REDIS_REST_TOKEN');
 const TTL = 3 * 3600;
 const mem = new Map();   // key -> { v, exp }   (dev only)
 
