@@ -34,8 +34,12 @@ function step(k, input, surface, dt, P) {
   const g = 9.81, L = P.a + P.b, v = Math.hypot(k.vx, k.vy);
 
   // Steering rack with rate limit. Full lock at any speed, like the real kart (a hairpin needs it). Keyboard
-  // steering is all-or-nothing, so it sets input.assist and the lock shrinks with speed to keep it drivable.
-  const target = input.steer * P.maxSteer / (input.assist ? 1 + v / 10 : 1);
+  // steering is all-or-nothing, so it sets input.assist: the lock is capped at what the front tyres can use
+  // (the angle for the tightest arc the grip allows, L*a/v^2, plus up to ~6 deg of slip, less on the brakes so
+  // all-or-nothing keys don't lock the rear and spin it), so slow corners and hairpins still get full lock.
+  const grip = P.mu * P.frontGrip * 9.81 * surface.grip;
+  const lock = input.assist ? Math.min(P.maxSteer, (P.a + P.b) * grip / Math.max(v * v, 1) + 0.1 * (1 - input.brake)) : P.maxSteer;
+  const target = input.steer * lock;
   k.steer += Math.max(-P.steerRate * dt, Math.min(P.steerRate * dt, target - k.steer));
 
   // Vertical loads with longitudinal weight transfer
