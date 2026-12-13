@@ -143,7 +143,7 @@ function botInput(b, line, P, others, onTrack, dt) {
   const dx = pts[t][0] + n[0] * o - k.x, dy = pts[t][1] + n[1] * o - k.y;
   const ahead = dx * c + dy * s, lat = -dx * s + dy * c;
   const delta = Math.atan(2 * lat / (ahead * ahead + lat * lat) * (P.a + P.b));   // steer angle that arcs onto the target
-  const steer = Math.max(-1, Math.min(1, delta / (P.maxSteer / (1 + sp / 10))));
+  const steer = Math.max(-1, Math.min(1, delta / P.maxSteer));
   const push = b.skill * (attack ? 1 + 0.06 * agg : 1);   // attacking: brake later, carry more speed (and risk it)
   const vt = Math.min(cap, v[(b.li + 2) % N] * push, v[(b.li + 6) % N] * push), err = vt - sp;
   b.stuck = sp < 1 ? (b.stuck || 0) + dt : 0;

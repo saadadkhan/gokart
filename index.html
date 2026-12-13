@@ -1187,7 +1187,11 @@ function syncMenu() {
   const st = { night: night ? 'Night · lights' : 'Day', cam: camMode ? 'Cockpit' : 'Chase', line: showLine, shake: shakeOn, rumble: rumbleOn, head: !!head, sound: !muted, fs: !!document.fullscreenElement, minitel: showMiniTel, boards: showBoards, rental };
   for (const b of document.querySelectorAll('#menu .tg')) { const v = st[b.dataset.t], i = b.querySelector('i'); i.textContent = typeof v === 'string' ? v : v ? 'ON' : 'OFF'; i.className = v === true || typeof v === 'string' ? 'on' : ''; }
 }
-const toggleNight = () => { night = !night; localStorage.setItem('kartsim:night', night ? 'on' : 'off'); applyTime(); };
+const toggleNight = () => {
+  if (net && !net.isHost) { flash = { until: simT + 3, color: '#ffd21a', text: 'Online: the host sets day / night' }; return; }
+  night = !night; localStorage.setItem('kartsim:night', night ? 'on' : 'off'); applyTime();
+  net?.sendEvent(null, { t: 'night', on: night });
+};
 const TOGGLES = { night: toggleNight, cam: () => camMode ^= 1, line: () => toggleLine(), shake: () => toggleShake(), rumble: () => toggleRumble(), head: () => toggleHead().then(syncMenu),
   boards: () => { showBoards = !showBoards; boardGroup.visible = showBoards; localStorage.setItem('kartsim:boards', showBoards ? 'on' : 'off'); },
   rental: () => { rental = !rental; localStorage.setItem('kartsim:rental', rental ? 'on' : 'off'); reset(); },
@@ -1376,7 +1380,7 @@ function netTick(dt) {
 const goMsg = (extra = {}) => ({ t: 'go', ...lastGo, startIn: lastGo.startAt - performance.now(), roster, ...extra });
 let clkT = 0;
 const netSettings = () => ({ track: $('track').value, dir: $('dir').value, kart: kartCfg.id, wet, mode: $('mode').value, start: $('start').value,
-  nbots: $('nbots').value, level: $('level').value, agg: $('agg').value, rental });
+  nbots: $('nbots').value, level: $('level').value, agg: $('agg').value, rental, night });
 function makeGo() {   // host: who's racing (players + bots), a shuffled grid, and when the lights go out (time for everyone to load)
   const humans = roster.filter(r => r.kind === 'human'), nb = ref?.v ? +$('nbots').value : 0;
   roster = [...humans, ...BOT_NAMES.slice(0, nb).map((name, i) => ({ id: 'b' + i, name, kind: 'bot', color: BOT_COLORS[i] }))];
@@ -1391,7 +1395,7 @@ function applySettings(s) {   // player: load the host's session (one reset at t
   holdReset = true;
   try {
     for (const id of ['mode', 'start', 'nbots', 'level', 'agg']) $(id).value = s[id];
-    rental = s.rental;
+    rental = s.rental; night = !!s.night;
     if (s.wet !== wet || s.kart !== kartCfg.id) { wet = s.wet; $('wx').value = wet ? 'wet' : 'dry'; $('kart').value = s.kart; setKart(s.kart); }
     if (s.track !== $('track').value || s.dir !== $('dir').value || !T.def) { $('track').value = s.track; $('dir').value = s.dir; selectTrack(s.track); }
     applyTime();
@@ -1416,6 +1420,7 @@ function onNetEvent(p, m) {
     netApplying = true; try { reset(); } finally { netApplying = false; }
     mpUI();
   }
+  if (m.t === 'night') { night = !!m.on; applyTime(); syncMenu(); }
   if (m.t === 'clk' && race && race.rid === m.rid) {   // the host's race clock, every second: stay within ~30 ms of it (slow frames, late loads)
     const h = net.peers.get('host'), target = m.rt + (h?.bestRtt ?? h?.rtt ?? 0.05) / 2;   // quickest ping = the real trip (no frame waits)
     if (Math.abs(race.t - target) > 0.01) race.t = target;
@@ -1430,7 +1435,7 @@ function mpUI() {
   const ping = r => { const q = net.isHost ? net.peers.get(r.id) : r.id === 'host' && net.peers.get('host'); return q ? ` <span style="color:#789">${Math.round(q.rtt * 1000)} ms</span>` : ''; };
   $('mpinfo').innerHTML = `Room <b style="font:900 22px ui-monospace,monospace;letter-spacing:3px;color:var(--gold)">${esc(net.code)}</b> &nbsp;` +
     (net.isHost ? 'You host: set the session above, then <b>↻ Restart</b> starts everyone. Keep this tab in front (it runs the bots and the start).' : 'The host sets the session and starts each race.') + '<br>' +
-    `<span style="color:#9ab">Session: ${esc($('track').selectedOptions[0]?.text ?? '')}${$('dir').value ? ' (reversed)' : ''} · ${esc($('kart').selectedOptions[0]?.text ?? '')} · ${esc($('mode').selectedOptions[0]?.text ?? '')} · ${wet ? 'wet' : 'dry'} · ${roster.filter(r => r.kind === 'bot').length || 'no'} bots</span><br>` +
+    `<span style="color:#9ab">Session: ${esc($('track').selectedOptions[0]?.text ?? '')}${$('dir').value ? ' (reversed)' : ''} · ${esc($('kart').selectedOptions[0]?.text ?? '')} · ${esc($('mode').selectedOptions[0]?.text ?? '')} · ${night ? 'night' : 'day'}, ${wet ? 'wet' : 'dry'} · ${roster.filter(r => r.kind === 'bot').length || 'no'} bots</span><br>` +
     roster.filter(r => r.kind === 'human').map(r => `<span style="color:#${r.color.toString(16).padStart(6, '0')}">●</span> ${esc(r.name)}${r.id === net.id ? ' (you)' : ''}${r.id === 'host' ? ' · host' : ''}${ping(r)}`).join(' &nbsp; ');
 }
 async function goOnline(joining) {
@@ -1456,6 +1461,7 @@ function leaveRoom(why) {
   net?.close(); net = null;
   for (const e of remotes) disposeModel(e.M);
   remotes = []; roster = []; states.clear(); mpGo = lastGo = null;
+  night = localStorage.getItem('kartsim:night') === 'on'; applyTime(); syncMenu();   // back to your own offline choice
   mpUI(); mpMsg(why ?? '');
   if (why) flash = { until: simT + 4, color: '#ffd21a', text: why };
   reset();
@@ -1820,11 +1826,11 @@ function input(dt) {
   const kb = {
     steer: (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0),
     throttle: kbPedal.throttle,
-    brake: kbPedal.brake,
+    brake: kbPedal.brake, assist: true,   // on/off keys: physics softens the lock at speed
   };
   const pad = readPad();
   if (!pad) return kb;
-  return { steer: kb.steer || pad.steer, throttle: Math.max(kb.throttle, pad.throttle), brake: Math.max(kb.brake, pad.brake) };
+  return { steer: kb.steer || pad.steer, assist: !!kb.steer, throttle: Math.max(kb.throttle, pad.throttle), brake: Math.max(kb.brake, pad.brake) };
 }
 
 function toggleLine() { showLine = !showLine; lineGroup.children.forEach(o => o.visible = showLine); }

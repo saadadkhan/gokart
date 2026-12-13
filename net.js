@@ -8,10 +8,19 @@ const Net = (() => {
   let ice = null;
   const iceServers = async () => ice ??= (await get({ ice: 1 }).catch(() => ({}))).iceServers ?? [{ urls: 'stun:stun.l.google.com:19302' }];
   const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';   // no I / L / O: easy to read out
+  // Wait for this side's routes (no trickle ICE). Browsers often never report gathering 'complete' (an idle
+  // network interface keeps it open), so: done once it is, or 0.5 s after the last new public/relay route, or at
+  // most 2.5 s (4 s if TURN is set: mobile data can be slow to reach the relay).
   const gathered = pc => new Promise(r => {
     if (pc.iceGatheringState === 'complete') return r();
-    const t = setTimeout(r, 4000);   // relay (TURN) candidates can take a few seconds on mobile data
-    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } });
+    const turn = pc.getConfiguration().iceServers.some(s => [].concat(s.urls).some(u => u.startsWith('turn')));
+    let quiet, relay = false;
+    const done = () => { clearTimeout(cap); clearTimeout(quiet); r(); }, cap = setTimeout(done, turn ? 4000 : 2500);
+    pc.addEventListener('icecandidate', e => {
+      relay ||= e.candidate?.type === 'relay';
+      if (e.candidate && e.candidate.type !== 'host' && (relay || !turn)) { clearTimeout(quiet); quiet = setTimeout(done, 500); }
+    });
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') done(); });
   });
   async function makePeer(id, name, N) {
     const pc = new RTCPeerConnection({ iceServers: await iceServers() });

@@ -33,8 +33,9 @@ const loadMu = (Fz, Fz0, P) => Math.max(0.5, 1 - P.loadSens * (Fz / Fz0 - 1));
 function step(k, input, surface, dt, P) {
   const g = 9.81, L = P.a + P.b, v = Math.hypot(k.vx, k.vy);
 
-  // Steering rack with rate limit. Lock shrinks with speed so keyboard steering is drivable.
-  const target = input.steer * P.maxSteer / (1 + v / 10);
+  // Steering rack with rate limit. Full lock at any speed, like the real kart (a hairpin needs it). Keyboard
+  // steering is all-or-nothing, so it sets input.assist and the lock shrinks with speed to keep it drivable.
+  const target = input.steer * P.maxSteer / (input.assist ? 1 + v / 10 : 1);
   k.steer += Math.max(-P.steerRate * dt, Math.min(P.steerRate * dt, target - k.steer));
 
   // Vertical loads with longitudinal weight transfer

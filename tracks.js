@@ -6,16 +6,26 @@
 // env = how the venue looks, from reference photos in assets/reference/ (see CREDITS.md).
 const TRACKS = [
   {
-    id: 'park', name: 'Xtreme Racing · Fantasy Kingdom', image: 'assets/tracks/park.png', size: [636, 652], widthPx: 36, widthM: 6,
+    // id changed from 'park' when it was re-traced from the user's corner map of the real circuit (2026-12-13):
+    // older bests were set on a 408 m guess at the layout. The 'K' with corners 1-8, clockwise, start/finish at marker 1
+    // on the left straight; the two lines to the top of the map (pit lane) are not part of the lap.
+    // lengthM: not published. The 2023 event record is 25.65 s and regulars lap 27-28 s; the minimum-time line in the
+    // sim gives ~25 s at 285 m (6 m wide), so that is the scale.
+    id: 'xtreme', name: 'Xtreme Racing · Fantasy Kingdom', image: 'assets/tracks/xtreme-k.png', size: [1230, 1234], widthM: 5, lengthM: 235,
     // photo: pale grey asphalt, red/white kerbs, tyre walls of red, white and black stacks, grass strips, infield trees,
-    // tall floodlights (night racing), beige perimeter wall, the Fantasy Kingdom Ferris wheel behind. Real length not published.
+    // tall floodlights (night racing), beige perimeter wall, the Fantasy Kingdom Ferris wheel behind.
     env: { asphalt: '#6b6c6a', kerbs: true, edgeLine: true, centreDash: false, tyres: ['#c81e1e', '#e6e6e6', '#161616', '#161616'], tyreRows: 3,
            grass: [58, 118, 40], fence: 'wall', lights: { h: 11, every: 45 }, ferris: true, fog: 0xcfd8dc },
-    // start line just out of the bottom-right corner beside the red-roof building, heading up the right side
-    pts: [[503,512],[505,400],[505,310],[495,235],[490,175],[490,125],[487,85],[473,52],[450,40],[427,50],[415,80],
-          [415,120],[418,165],[400,215],[335,236],[280,198],[232,135],[175,82],[110,80],[78,125],[100,190],[160,245],[205,295],
-          [175,345],[125,400],[95,460],[120,520],[180,540],[245,520],[300,470],[300,400],[302,330],[335,283],[400,278],[425,320],
-          [425,400],[422,480],[440,535],[480,560]],
+    // traced (tools: snapped to the middle of the drawn line), from marker 1 heading up towards corner 2
+    pts: [[107.8,389],[107.1,304.3],[107.2,219.5],[133.4,141.4],[207.7,103.6],[291.4,109],[357.6,158.8],[371,241.3],
+          [370.9,326],[371.1,410.8],[372,495.5],[414.7,565.7],[494.3,591.6],[576.8,577.4],[635,518.9],[646.3,435.2],
+          [655,350.8],[663.6,266.5],[674.5,182.6],[728.4,120.6],[811.4,106.8],[896.1,107.1],[980.8,105.5],[1065.1,111.8],
+          [1134.9,156.5],[1155.1,237.4],[1126.4,316.3],[1068.5,377.9],[1007.1,436.4],[945.6,494.8],[884.1,553.1],
+          [822.6,611.5],[781.2,681.6],[812.8,756.6],[884.6,801.3],[957.9,844],[1031.3,886.2],[1088.8,947.1],
+          [1103.3,1029.4],[1065.2,1103.1],[986.3,1124.4],[905.8,1101.5],[835.8,1053.9],[771,999.3],[708.4,942.1],
+          [647.6,883.1],[585.6,825.5],[506,801],[428.6,831.3],[384.5,901.7],[380.9,986.2],[381.3,1071],[342.4,1143.4],
+          [263.8,1171.8],[181.5,1156.3],[124.1,1096.5],[119.7,1013],[150.6,934.4],[191.7,860.3],[216.7,780.2],
+          [192.5,700.3],[139.7,634.1],[106.9,558.5],[106.9,473.8]],
   },
   {
     // id changed from 'board' when the scale was fixed to the real 460 m: older bests were set on a 597 m track

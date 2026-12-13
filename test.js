@@ -65,12 +65,15 @@ for (const cfg of KARTS) {
   run(k, { ...P, brake: P.brake * 2 }, { steer: 0, throttle: 0, brake: 1 }, 6);
   assert(k.vx === 0 && Math.abs(k.psi) < 1e-6, `${tag}: locked straight-line stop spun`);
 
-  // Braking into a corner (60% brake at full lock, or full brake at half lock) must not spin it around
+  // Braking into a corner at 43 km/h must not spin it around: on the keyboard (all-or-nothing keys, so 60% brake at
+  // full lock or full brake at half lock), and with a controller trail-braking sensibly (half lock, 60% brake) or
+  // coasting at full lock. (Full brake while turning on a controller locks the rear and spins it, as a real kart does.)
   k = createKart(0, 0, 0);
   run(k, P, gas, 20, asphalt, k => { if (k.vx > 12) k.vx = 12; });
   let beta = 0;   // sideslip: angle between where the kart points and where it goes
   const k0 = JSON.parse(JSON.stringify(k));
-  for (const inp of [{ steer: 1, throttle: 0, brake: 0.6 }, { steer: 0.5, throttle: 0, brake: 1 }]) {
+  for (const inp of [{ steer: 1, throttle: 0, brake: 0.6, assist: true }, { steer: 0.5, throttle: 0, brake: 1, assist: true },
+                     { steer: 0.5, throttle: 0, brake: 0.6 }, { steer: 1, throttle: 0, brake: 0 }]) {
     const q = JSON.parse(JSON.stringify(k0));
     run(q, P, inp, 2.5, asphalt, k => { if (Math.hypot(k.vx, k.vy) > 2) beta = Math.max(beta, Math.abs(Math.atan2(k.vy, k.vx))); });
   }
