@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>KartSim · admin</title>
+<style>
+  body { background: #0b0d10; color: #dde; font: 14px system-ui; margin: 24px }
+  h1 { font: 900 italic 28px system-ui; margin: 0 0 16px } h2 { font: 800 12px system-ui; letter-spacing: 2px; color: #ff3b30; margin: 24px 0 8px }
+  .tiles { display: flex; gap: 12px; flex-wrap: wrap } .tile { background: #ffffff0d; border-radius: 10px; padding: 12px 16px; min-width: 120px }
+  .tile b { display: block; font: 800 28px ui-monospace, monospace; color: #fff } .tile span { color: #9ab; font-size: 12px }
+  table { border-collapse: collapse } td, th { padding: 4px 12px 4px 0; text-align: left } th { color: #9ab; font-weight: 600 } td.n { text-align: right; font-family: ui-monospace, monospace }
+</style></head><body>
+<h1>KARTSIM · players</h1>
+<div id="out">Loading…</div>
+<script>
+// Open as /admin.html#<ADMIN_KEY>. The key stays in the hash, so it is never in server logs or Referer headers.
+const key = location.hash.slice(1), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const tile = (n, l) => `<div class="tile"><b>${n}</b><span>${l}</span></div>`, h = m => m < 60 ? `${m} min` : `${(m / 60).toFixed(1)} h`;
+async function load() {
+  const r = await fetch(`/api/log?list=stats&key=${encodeURIComponent(key)}`);
+  if (!r.ok) return document.getElementById('out').textContent = r.status === 403 ? 'Wrong key: open admin.html#YOUR_ADMIN_KEY' : 'Error ' + r.status;
+  const s = await r.json(), ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
+  document.getElementById('out').innerHTML =
+    '<h2>RIGHT NOW</h2><div class="tiles">' + tile(s.now.onSite, 'on the site') + tile(s.now.driving, 'driving') + tile(s.now.online, 'in online rooms') + tile(s.now.rooms, 'rooms') + '</div>' +
+    (s.now.who.length ? '<table style="margin-top:8px">' + s.now.who.map(w => `<tr><td>${esc(w.name)}</td><td>${w.driving ? 'driving' : 'in menu'}</td><td>${esc(w.track)}</td><td>${esc(w.mode)}</td><td>${w.room ? 'room ' + esc(w.room) : ''}</td></tr>`).join('') + '</table>' : '') +
+    ['today', 'week', 'all'].map(k => `<h2>${{ today: 'LAST 24 H', week: 'LAST 7 DAYS', all: 'ALL TIME' }[k]}</h2><div class="tiles">` + tile(s[k].players, 'players') + tile(s[k].visits, 'visits') + tile(h(s[k].minutes), 'on the site') + (s[k].laps != null ? tile(s[k].laps, 'laps stored') : '') + '</div>').join('') +
+    '<h2>PLAYERS</h2><table><tr><th>Name</th><th>Visits</th><th>On site</th><th>Driving</th><th>Last seen</th><th>Country</th></tr>' +
+    s.players.map(p => `<tr><td>${esc(p.names.join(' / '))}</td><td class="n">${p.visits}</td><td class="n">${h(p.mins)}</td><td class="n">${h(p.driving)}</td><td>${ago(p.last)}</td><td>${esc(p.country)}</td></tr>`).join('') + '</table>';
+}
+load(); setInterval(load, 30000);
+</script></body></html>

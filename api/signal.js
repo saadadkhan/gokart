@@ -25,6 +25,7 @@ async function redis(cmds) {   // [[cmd, ...args], ...] -> [result, ...], in one
     if (c === 'EXISTS') return get(k) !== undefined ? 1 : 0;
     if (c === 'RPUSH') { const l = get(k) ?? []; l.push(a[0]); mem.set(k, { v: l, exp: now + TTL * 1000 }); return l.length; }
     if (c === 'EXPIRE') return 1;
+    if (c === 'INCR') { const v = (get(k) ?? 0) + 1; mem.set(k, { v, exp: now + TTL * 1000 }); return v; }
     if (c === 'LRANGE') return (get(k) ?? []).slice(a[0], a[1] === -1 ? undefined : a[1] + 1);
     if (c === 'LLEN') return (get(k) ?? []).length;
     if (c === 'DEL') { mem.delete(k); return 1; }

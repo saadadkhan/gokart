@@ -232,7 +232,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = id => document.getElementById(id);
-let T, P, kart, laps, simT = 0, pending, down, camMode = 0, customDef = null;
+let T, P, kart, laps, simT = 0, pending, down, camMode = localStorage.getItem('kartsim:cam') === 'chase' ? 0 : 1, customDef = null;
 const keys = {};
 const RES = 0.1;       // metres per mask pixel (physics + walls)
 // metres of grass between asphalt and tyre wall: the built-in tracks have tyres right at the edge, uploads get 3 m
@@ -326,7 +326,7 @@ function imageTrack({ img, px, py, ang }) {
 const cell = (x, y, arr) => { const px = Math.floor(x / T.mpp), py = Math.floor(y / T.mpp); return px >= 0 && py >= 0 && px < T.w && py < T.h ? arr[py * T.w + px] : -1; };
 // Weather + rental karts. P = the reference kart (your weight, today's grip): the racing line, the angel and the bots' lines use it.
 // PM = the kart you actually got (rental fleet: engine +-2%, tyres 96-100%). Tyres start cold: 92% grip, warm over ~300 m.
-let driverKg = +localStorage.getItem('kartsim:kg') || 75, wet = localStorage.getItem('kartsim:wet') === '1',
+let driverName = localStorage.getItem('kartsim:name') || '', driverKg = +localStorage.getItem('kartsim:kg') || 75, wet = localStorage.getItem('kartsim:wet') === '1',
   rental = localStorage.getItem('kartsim:rental') !== 'off', showBoards = localStorage.getItem('kartsim:boards') !== 'off';
 const WET = 0.62;   // wet asphalt on slicks: ~60% of the dry grip
 let kartCfg = null, PM = null;
@@ -776,7 +776,7 @@ function updateDelta(moved, inp, on) {
 let track = null, angel = null, angelStats = null, lapLog = [], poseLog = [], best = null, lastStats = null, tips = null;
 let nextSector = 1, sectorStart = 0, flash = null, ghostMode = 3;
 // best = { lap, poses, dbest, segs: best time per corner, sectors } per track + kart, kept in localStorage
-const storeKey = () => T.def && `kartsim:${T.def.id}:${P.id}${wet ? ':wet' : ''}`;   // wet bests kept apart
+const storeKey = () => T.def && `kartsim:${driverName}:${T.def.id}:${P.id}${wet ? ':wet' : ''}`;   // per driver; wet bests kept apart
 function loadBest() {
   best = null; lastStats = tips = null;
   try { best = storeKey() && JSON.parse(localStorage.getItem(storeKey())); } catch { best = null; }
@@ -793,7 +793,7 @@ function split(j, time) {   // sector split vs your best sector (green faster, r
 function lapDone(isBest) {
   if (nextSector === 3) split(2, laps.last - sectorStart);
   lastStats = lapStats(lapLog, track, laps.last);
-  best ??= { segs: [], sectors: [] };
+  best ??= {}; best.segs ??= []; best.sectors ??= [];
   lastStats.segs.forEach((s, j) => best.segs[j] = Math.min(best.segs[j] ?? Infinity, s.time));
   lastStats.sectors.forEach((s, j) => best.sectors[j] = Math.min(best.sectors[j] ?? Infinity, s));
   if (isBest) { best.lap = laps.last; best.poses = poseLog.map(q => q.map(x => +x.toFixed(3))); best.dbest = D.cur ? Array.from(D.cur, x => Number.isNaN(x) ? null : +x.toFixed(3)) : null; }
@@ -820,24 +820,28 @@ function renderAnalysis() {
 }
 function toggleAnalysis() { const el = $('analysis'); el.style.display = el.style.display === 'block' ? 'none' : 'block'; renderAnalysis(); }
 
-// ================= race history (races only, saved) + this session's laps (practice too, not saved) =================
-// A race = settings, result, the angel's telemetry for comparison, and every lap: time, sectors, corner times,
-// telemetry per metre (speed, throttle, brake, steering, time). Newest first, last 60 kept.
-const RACES_KEY = 'kartsim:races';
-let raceRec = null, sessionLaps = [];
-const loadRaces = () => { try { return JSON.parse(localStorage.getItem(RACES_KEY)) ?? []; } catch { return []; } };
+// ================= session history, per driver (saved): every race and every practice run is its own entry =================
+// A session = settings, result, the angel's telemetry for comparison, and every lap: time, sectors, corner times,
+// telemetry per metre (speed, throttle, brake, steering, time). Saved after each lap, newest first, last 60 kept.
+const RACES_KEY = () => `kartsim:races:${driverName}`;
+let raceRec = null;
+const loadRaces = () => { try { return JSON.parse(localStorage.getItem(RACES_KEY())) ?? []; } catch { return []; } };
+function storeRec() {
+  if (!raceRec?.laps.length) return;
+  const all = [raceRec, ...loadRaces().filter(r => r.id !== raceRec.id)].slice(0, 60);
+  for (let n = all.length; n > 0; n--) { try { localStorage.setItem(RACES_KEY(), JSON.stringify(all.slice(0, n))); break; } catch {} }   // storage full: drop oldest
+}
 function saveRace(status) {
   if (!raceRec?.laps.length || raceRec.saved) return;
-  raceRec.saved = true; raceRec.status = status;
+  raceRec.saved = true; raceRec.status = raceRec.kind === 'race' ? status : 'Ended';
   if (status === 'Finished') { raceRec.pos = standings().indexOf(me) + 1; raceRec.total = me.done; }
-  Object.assign(raceRec, { reaction: race?.react ?? null, penalty: me.pen, jump: !!race?.jump, start: race?.rolling ? 'rolling' : 'standing', weather: wet ? 'wet' : 'dry', driverKg, kartNo: PM.no ?? null });
-  const all = [raceRec, ...loadRaces()].slice(0, 60);
-  for (let n = all.length; n > 0; n--) { try { localStorage.setItem(RACES_KEY, JSON.stringify(all.slice(0, n))); break; } catch {} }   // storage full: drop oldest
+  storeRec();
 }
 function startRaceRec() {
-  raceRec = race && track && T.def ? {
-    id: Date.now(), date: new Date().toISOString(), track: T.def.id, trackName: T.def.name, kart: P.id, kartName: P.name,
-    bots: bots.length, level: $('level').selectedOptions[0].text, agg: $('agg').selectedOptions[0].text, of: bots.length + 1 + remotes.length, online: net?.code ?? null,
+  raceRec = track ? {
+    id: Date.now(), date: new Date().toISOString(), kind: race ? 'race' : $('mode').value, track: T.def?.id ?? 'custom', trackName: T.def?.name ?? 'Own track', kart: P.id, kartName: P.name,
+    bots: bots.length, level: $('level').selectedOptions[0].text, agg: $('agg').selectedOptions[0].text, of: racers().length, online: net?.code ?? null,
+    start: race?.rolling ? 'rolling' : 'standing', weather: wet ? 'wet' : 'dry', driverKg, kartNo: PM.no ?? null,
     segs: track.segs.map(s => ({ name: s.name, a: s.a, b: s.b, apex: s.apex })), sectors: track.sectors, N: track.N,
     angel: angel && { time: angel.time, tele: perMetre(angel.log, track.N, angel.time), segs: angelStats.segs.map(s => +s.time.toFixed(3)) },
     laps: [],
@@ -845,35 +849,33 @@ function startRaceRec() {
 }
 function recordLap() {
   const lap = { n: laps.n, time: +laps.last.toFixed(3), sectors: lastStats.sectors.map(x => +x.toFixed(3)),
-    segs: lastStats.segs.map(s => +s.time.toFixed(3)), tele: perMetre(lapLog, track.N, laps.last), date: new Date().toISOString() };
+    segs: lastStats.segs.map(s => +s.time.toFixed(3)), tele: perMetre(lapLog, track.N, laps.last), date: new Date().toISOString(), valid: laps.lastValid !== false };
   logData('lap', { ...lap, track: T.def?.id ?? 'custom', rev: !!$('dir').value, kart: P.id, kartNo: PM.no ?? null, mode: $('mode').value, race: !!race,
     wet, night, online: net?.code ?? null, field: racers().length, level: +$('level').value, input: padGp ? 'pad' : 'kb', angel: angel ? +angel.time.toFixed(3) : null, N: track.N });
-  if (raceRec && !raceRec.saved) { raceRec.laps.push(lap); if (raceRec.finish) saveRace('Finished'); }
-  else sessionLaps = [{ ...lap, track: T.def?.id, kart: P.id, mode: race ? 'race' : 'practice',
-    segsDef: track.segs.map(s => ({ name: s.name, a: s.a, b: s.b, apex: s.apex })), N: track.N,
-    angel: angel && { time: angel.time, tele: perMetre(angel.log, track.N, angel.time), segs: angelStats.segs.map(s => +s.time.toFixed(3)) } }, ...sessionLaps].slice(0, 30);
+  if (!raceRec || raceRec.saved) startRaceRec();   // own track: the racing line only exists after the first lap
+  Object.assign(raceRec, { reaction: race?.react ?? null, penalty: me.pen, jump: !!race?.jump });
+  raceRec.laps.push(lap); storeRec();
+  if (raceRec.finish) saveRace('Finished');
 }
 
 // ---- telemetry screen: pick a race / lap, see your traces over the suggested (angel) ones + suggestions ----
 let telOpen = false, telSel = null;
 function toggleTel() {
   telOpen = !telOpen; $('tel').style.display = telOpen ? 'grid' : 'none';
-  if (telOpen) { telSel ??= sessionLaps.length ? { kind: 's', i: 0 } : loadRaces().length ? { kind: 'r', i: 0, lap: 0 } : null; renderTel(); }
+  if (telOpen) { telSel ??= loadRaces().length ? { kind: 'r', i: 0, lap: 0 } : null; renderTel(); }
 }
 function telLap(sel) {   // -> { lap, segs, N, angel, title }
   if (!sel) return null;
-  if (sel.kind === 's') { const l = sessionLaps[sel.i]; return l && { lap: l, segs: l.segsDef, N: l.N, angel: l.angel, title: `This session · ${l.mode} lap ${l.n} · ${l.track} · ${l.kart}` }; }
   const r = loadRaces()[sel.i], l = r?.laps[sel.lap];
-  return l && { lap: l, segs: r.segs, N: r.N, angel: r.angel, title: `${r.trackName} · ${r.kartName} · race ${new Date(r.date).toLocaleString()} · lap ${sel.lap + 1}` };
+  return l && { lap: l, segs: r.segs, N: r.N, angel: r.angel, title: `${driverName} · ${r.trackName} · ${r.kartName} · ${r.kind ?? 'race'} ${new Date(r.date).toLocaleString()} · lap ${sel.lap + 1}` };
 }
 function renderTel() {
   const races = loadRaces(), f = t => t == null ? '--.---' : t.toFixed(3);
-  let h = '<h4>THIS SESSION (not saved)</h4>' + (sessionLaps.length ? '' : '<div>no laps yet</div>');
-  sessionLaps.forEach((l, i) => h += `<div data-k="s" data-i="${i}" class="${telSel?.kind === 's' && telSel.i === i ? 'sel' : ''}">${l.mode.padEnd(8)} lap ${String(l.n).padEnd(3)} ${f(l.time)}</div>`);
-  h += '<h4>RACES (saved)</h4>' + (races.length ? '' : '<div>no races yet: pick Race mode</div>');
+  let h = `<h4>${esc(driverName.toUpperCase())} · SESSIONS</h4>` + (races.length ? '' : '<div>no laps yet: drive one</div>');
   races.forEach((r, i) => {
-    const best = Math.min(...r.laps.map(l => l.time));
-    h += `<div data-k="r" data-i="${i}" data-l="0" class="${telSel?.kind === 'r' && telSel.i === i ? 'sel' : ''}">${new Date(r.date).toLocaleDateString()} ${r.track.padEnd(5)} ${r.status === 'Finished' ? 'P' + r.pos + '/' + r.of : 'DNF'}  best ${f(best)}\n  ${r.kartName.slice(0, 26)} · ${r.bots} bots ${r.level}</div>`;
+    const best = Math.min(...r.laps.map(l => l.time)), d = new Date(r.date), kind = r.kind ?? 'race';
+    const res = kind !== 'race' ? `${kind} · ${r.laps.length} lap${r.laps.length > 1 ? 's' : ''}` : r.status === 'Finished' ? `race P${r.pos}/${r.of}` : r.saved || r.status ? 'race DNF' : 'race';
+    h += `<div data-k="r" data-i="${i}" data-l="0" class="${telSel?.kind === 'r' && telSel.i === i ? 'sel' : ''}">${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ${esc(r.track)}\n  ${esc(res)}  best ${f(best)}\n  ${esc(r.kartName.slice(0, 26))}${r.online ? ' · online' : ''} · ${r.bots} bots</div>`;
     if (telSel?.kind === 'r' && telSel.i === i) r.laps.forEach((l, j) => h += `<div data-k="r" data-i="${i}" data-l="${j}" class="${telSel.lap === j ? 'sel' : ''}">   lap ${j + 1}  ${f(l.time)}${l.time === best ? ' ★' : ''}</div>`);
   });
   $('tlist').innerHTML = h;
@@ -929,7 +931,7 @@ function drawTel(L) {
 $('telbtn').onclick = () => { closeMenu(); toggleTel(); };
 $('tlist').onclick = e => {
   const d = e.target.closest('[data-k]'); if (!d) return;
-  telSel = d.dataset.k === 's' ? { kind: 's', i: +d.dataset.i } : { kind: 'r', i: +d.dataset.i, lap: +d.dataset.l };
+  telSel = { kind: 'r', i: +d.dataset.i, lap: +d.dataset.l };
   renderTel();
 };
 
@@ -1214,7 +1216,8 @@ const toggleNight = () => {
   night = !night; localStorage.setItem('kartsim:night', night ? 'on' : 'off'); applyTime();
   net?.sendEvent(null, { t: 'night', on: night });
 };
-const TOGGLES = { night: toggleNight, cam: () => camMode ^= 1, line: () => toggleLine(), shake: () => toggleShake(), rumble: () => toggleRumble(), head: () => toggleHead().then(syncMenu),
+const toggleCam = () => { camMode ^= 1; localStorage.setItem('kartsim:cam', camMode ? 'cockpit' : 'chase'); };
+const TOGGLES = { night: toggleNight, cam: () => toggleCam(), line: () => toggleLine(), shake: () => toggleShake(), rumble: () => toggleRumble(), head: () => toggleHead().then(syncMenu),
   boards: () => { showBoards = !showBoards; boardGroup.visible = showBoards; localStorage.setItem('kartsim:boards', showBoards ? 'on' : 'off'); },
   rental: () => { rental = !rental; localStorage.setItem('kartsim:rental', rental ? 'on' : 'off'); reset(); },
   sound: () => muted = !muted, fs: () => toggleFS(), minitel: () => { showMiniTel = !showMiniTel; localStorage.setItem('kartsim:minitel', showMiniTel ? 'on' : 'off'); } };
@@ -1601,7 +1604,7 @@ function lapCheck(x0, y0) {
   if (L.prev < 0 && side >= 0 && lat < T.widthM && (L.start === null || L.dist > 50)) {
     let finished = false, isBest = false;
     if (L.start !== null) {
-      L.last = simT - L.start; const ok = !L.invalid;
+      L.last = simT - L.start; const ok = L.lastValid = !L.invalid;
       isBest = ok && L.last < (L.best ?? Infinity);
       if (ok) { L.best = Math.min(L.best ?? Infinity, L.last); L.sbest = Math.min(L.sbest ?? Infinity, L.last); }
       L.n++; finished = true; if (sess?.flag) sess.lapDone = true;
@@ -1632,7 +1635,8 @@ function wallHit(k = kart) {
 }
 
 // ================= UI =================
-for (const t of TRACKS) {   // grouped: your tracks, India, world karting, Grand Prix
+const SHOWN_TRACKS = ['xtreme'];   // the others are hidden, not deleted: add their ids back here (or empty this list for all)
+for (const t of TRACKS.filter(t => !SHOWN_TRACKS.length || SHOWN_TRACKS.includes(t.id))) {   // grouped: your tracks, India, world karting, Grand Prix
   let og = [...$('track').children].find(o => o.label === t.group);
   if (!og) { og = document.createElement('optgroup'); og.label = t.group; $('track').append(og); }
   og.append(new Option(t.lapM ? `${t.name} · ${(t.lapM / 1000).toFixed(2)} km` : t.name, t.id));
@@ -1651,7 +1655,7 @@ $('kg').value = driverKg;
 $('kg').onchange = e => { driverKg = +e.target.value; localStorage.setItem('kartsim:kg', driverKg); setKart(kartCfg.id); whoLabel(); logData('driver'); };
 
 // ================= driver + data log: sent to /api/log for our own analysis, never shown in the game =================
-let driverName = localStorage.getItem('kartsim:name') || '', logStarted = false;
+let logStarted = false;
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const PID = localStorage.getItem('kartsim:pid') || uid(), SID = uid();   // PID = this browser, SID = this visit
 localStorage.setItem('kartsim:pid', PID);
@@ -1666,15 +1670,28 @@ const whoLabel = () => $('whobtn').textContent = `👤 ${driverName} · ${driver
 function showWho() { $('whoname').value = driverName; $('whokg').value = driverKg; $('who').style.display = 'grid'; $('whoname').focus(); }
 $('whoform').onsubmit = e => {
   e.preventDefault();
+  saveRace('DNF');   // close the old driver's session before switching
   driverName = $('whoname').value.trim().slice(0, 12) || 'Player'; localStorage.setItem('kartsim:name', driverName);
   const kg = Math.round(Math.min(130, Math.max(40, +$('whokg').value || 75)));
   if (kg !== driverKg) { driverKg = kg; localStorage.setItem('kartsim:kg', kg); $('kg').value = kg; setKart(kartCfg.id); }
-  $('who').style.display = 'none'; whoLabel();
+  $('who').style.display = 'none'; whoLabel(); claimOld(); raceRec = null; telSel = null; loadBest(); if (telOpen) renderTel();
   logStarted ? logData('driver') : logStart();
 };
 $('whobtn').onclick = showWho;
+function claimOld() {   // data saved before drivers existed belongs to whoever names themselves first on this device
+  if (!driverName || localStorage.getItem('kartsim:claimed')) return;
+  localStorage.setItem('kartsim:claimed', driverName);
+  for (const k of Object.keys(localStorage)) {
+    if (k === 'kartsim:races' || /^kartsim:[^:]+:[^:]+(:wet)?$/.test(k)) {   // races, or bests: track:kart[:wet]
+      const to = k === 'kartsim:races' ? RACES_KEY() : k.replace('kartsim:', `kartsim:${driverName}:`);
+      if (!localStorage.getItem(to)) localStorage.setItem(to, localStorage.getItem(k));
+      localStorage.removeItem(k);
+    }
+  }
+}
+claimOld();
 whoLabel(); driverName ? logStart() : showWho();
-setInterval(() => logData('ping', { driving: !menuOpen && !document.hidden, track: T.def?.id ?? null, online: net?.code ?? null }), 60000);
+setInterval(() => logData('ping', { driving: !menuOpen && !document.hidden, track: T.def?.id ?? null, mode: race ? 'race' : $('mode').value, online: net?.code ?? null }), 60000);
 addEventListener('pagehide', () => logData('end'));
 $('wx').value = wet ? 'wet' : 'dry';
 $('wx').onchange = e => { wet = e.target.value === 'wet'; localStorage.setItem('kartsim:wet', wet ? '1' : '0'); setKart(kartCfg.id); applyTime(); };
@@ -1730,7 +1747,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyN') { toggleNight(); syncMenu(); }
   if (e.code === 'KeyP' || (e.code === 'Escape' && telOpen)) toggleTel();
   else if (e.code === 'Escape' && $('setup').style.display !== 'grid') menuOpen ? closeMenu() : openMenu();
-  if (e.code === 'KeyV') camMode ^= 1;
+  if (e.code === 'KeyV') toggleCam();
   if (e.code === 'KeyM') muted = !muted;
   if (e.code === 'KeyL') toggleLine();
   if (e.code === 'Escape') { $('setup').style.display = 'none'; down = null; }
@@ -1854,7 +1871,7 @@ function readPad() {
   if (capture) { captureStep(list); return done(); }
   if (menuOpen) { menuPad(tap, gp); return done(); }
   if (act('menu', list)) { done(); openMenu(); return null; }
-  if (act('cam', list)) camMode ^= 1;
+  if (act('cam', list)) toggleCam();
   if (act('line', list)) toggleLine();
   if (act('rescue', list)) rescue();
   if (act('rumble', list)) toggleRumble();
