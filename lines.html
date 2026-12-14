@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>KartSim · racing lines</title>
+<style>
+  body { background: #0b0d10; color: #dde; font: 14px system-ui; margin: 0; display: grid; grid-template-columns: 300px 1fr; height: 100vh }
+  aside { padding: 16px; overflow: auto; border-right: 1px solid #ffffff18 } h1 { font: 900 italic 24px system-ui; margin: 0 0 12px }
+  label { display: block; margin: 6px 0; cursor: pointer } select { background: #151a22; color: #fff; border: 1px solid #ffffff2a; border-radius: 6px; padding: 6px; width: 100% }
+  h2 { font: 800 11px system-ui; letter-spacing: 2px; color: #ff3b30; margin: 18px 0 6px } .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px }
+  small { color: #789 } canvas { width: 100%; height: 100%; display: block } #tip { position: fixed; pointer-events: none; background: #000c; padding: 4px 8px; border-radius: 6px; font: 12px ui-monospace, monospace; display: none }
+</style></head><body>
+<aside>
+  <h1>RACING LINES</h1>
+  <label>Track <select id="track"></select></label>
+  <label>Show <select id="which"><option value="best">Each driver's best lap</option><option value="all">Every lap</option></select></label>
+  <label>Colour <select id="colour"><option value="driver">By driver</option><option value="speed">By speed (blue slow → red fast)</option></select></label>
+  <label><input type="checkbox" id="valid" checked> Clean laps only (no track-limit deletions)</label>
+  <h2>DRIVERS</h2><div id="drivers"></div>
+  <p><small>Lines are recorded from Dec 14 on (earlier laps have no path). Scroll to zoom, drag to pan.</small></p>
+  <div id="msg"></div>
+</aside>
+<canvas id="c"></canvas><div id="tip"></div>
+<script src="tracks.js"></script>
+<script>
+// Open as /lines.html#<ADMIN_KEY>. Every lap the game logs (api/log.js) carries xy: [x, y, t] every metre, in the
+// game's world metres (track image pixels * widthM / widthPx), so the track is redrawn here the same way.
+const key = location.hash.slice(1), $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const COLORS = ['#4fc3ff', '#ffd21a', '#ff4a3a', '#3ee060', '#c77dff', '#ff8c42', '#f72585', '#2ec4b6', '#e9ff70', '#a0c4ff'];
+let laps = [], view = null, hidden = new Set();
+async function load() {
+  for (let from = 0; ; from += 2000) {
+    const r = await fetch(`/api/log?list=laps&from=${from}&n=2000&key=${encodeURIComponent(key)}`);
+    if (!r.ok) { $('msg').textContent = r.status === 403 ? 'Wrong key: open lines.html#YOUR_ADMIN_KEY' : 'Error ' + r.status; return; }
+    const d = await r.json(); laps.push(...d.items.filter(l => l.xy?.length > 10));
+    if (from + 2000 >= d.total) break;
+  }
+  const ids = [...new Set(laps.map(l => l.track))];
+  $('track').innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(TRACKS.find(t => t.id === id.replace(/-rev$/, ''))?.name ?? id)}${id.endsWith('-rev') ? ' (reversed)' : ''}</option>`).join('');
+  if (!ids.length) $('msg').textContent = 'No laps with a recorded path yet: they appear as people drive.';
+  render();
+}
+function shown() {
+  let L = laps.filter(l => l.track === $('track').value && (!$('valid').checked || l.valid !== false));
+  if ($('which').value === 'best') { const b = new Map(); for (const l of L) if (!b.has(l.name) || l.time < b.get(l.name).time) b.set(l.name, l); L = [...b.values()]; }
+  return L;
+}
+function render() {
+  const c = $('c'), g = c.getContext('2d'), dpr = devicePixelRatio || 1;
+  c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, c.width, c.height);
+  const id = $('track').value ?? '', def = TRACKS.find(t => t.id === id.replace(/-rev$/, '')), L = shown();
+  const names = [...new Set(laps.filter(l => l.track === id).map(l => l.name))].sort(), col = n => COLORS[names.indexOf(n) % COLORS.length];
+  $('drivers').innerHTML = names.map(n => { const mine = laps.filter(l => l.track === id && l.name === n && l.valid !== false), best = Math.min(...mine.map(l => l.time));
+    return `<label><input type="checkbox" data-n="${esc(n)}" ${hidden.has(n) ? '' : 'checked'}> <span class="sw" style="background:${col(n)}"></span>${esc(n)} <small>${mine.length} laps · best ${isFinite(best) ? best.toFixed(3) : '-'}</small></label>`; }).join('');
+  if (!def && !L.length) return;
+  const mpp = def ? def.widthM / def.widthPx : 1, centre = def ? catmullRom(trackPts(def)).map(([x, y]) => [x * mpp, y * mpp]) : [];
+  const all = [...centre, ...L.flatMap(l => l.xy)], xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  if (!view) { const W = c.clientWidth, H = c.clientHeight, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), s = 0.9 * Math.min(W / (x1 - x0), H / (y1 - y0));
+    view = { s, ox: W / 2 - s * (x0 + x1) / 2, oy: H / 2 - s * (y0 + y1) / 2 }; }
+  const P = ([x, y]) => [view.ox + view.s * x, view.oy + view.s * y], path = pts => { g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...P(p))); };
+  if (def) {   // asphalt + centreline
+    g.lineJoin = g.lineCap = 'round'; path(centre); g.closePath(); g.strokeStyle = '#2a2f38'; g.lineWidth = def.widthM * view.s; g.stroke();
+    g.setLineDash([4, 6]); g.strokeStyle = '#ffffff30'; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+    const [a, b] = [centre[0], centre[3]], [sx, sy] = P(a), ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2, h = def.widthM * view.s / 2;
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(sx - Math.cos(ang) * h, sy - Math.sin(ang) * h); g.lineTo(sx + Math.cos(ang) * h, sy + Math.sin(ang) * h); g.stroke();
+  }
+  const speeds = L.flatMap(l => l.xy.slice(1).map((p, i) => Math.hypot(p[0] - l.xy[i][0], p[1] - l.xy[i][1]) / Math.max(p[2] - l.xy[i][2], 1e-3)));
+  const vlo = Math.min(...speeds), vhi = Math.max(...speeds);
+  g.lineWidth = Math.max(1.5, view.s * 0.25); g.globalAlpha = $('which').value === 'all' ? 0.55 : 0.95;
+  for (const l of L) {
+    if (hidden.has(l.name)) continue;
+    if ($('colour').value === 'driver') { path(l.xy); g.strokeStyle = col(l.name); g.stroke(); continue; }
+    for (let i = 1; i < l.xy.length; i++) {
+      const a = l.xy[i - 1], b = l.xy[i], v = Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(b[2] - a[2], 1e-3), f = (v - vlo) / Math.max(vhi - vlo, 1e-3);
+      g.strokeStyle = `hsl(${240 - 240 * f},90%,55%)`; g.beginPath(); g.moveTo(...P(a)); g.lineTo(...P(b)); g.stroke();
+    }
+  }
+  g.globalAlpha = 1;
+  if ($('colour').value === 'speed' && speeds.length) { g.fillStyle = '#9ab'; g.font = '12px system-ui'; g.fillText(`blue ${(vlo * 3.6).toFixed(0)} km/h → red ${(vhi * 3.6).toFixed(0)} km/h`, 12, c.clientHeight - 12); }
+}
+for (const id of ['track', 'which', 'colour', 'valid']) $(id).onchange = () => { if (id === 'track') view = null; render(); };
+$('drivers').onchange = e => { const n = e.target.dataset.n; e.target.checked ? hidden.delete(n) : hidden.add(n); render(); };
+$('c').onwheel = e => { e.preventDefault(); if (!view) return; const k = Math.exp(-e.deltaY * 0.0015), x = e.offsetX, y = e.offsetY;
+  view.ox = x - (x - view.ox) * k; view.oy = y - (y - view.oy) * k; view.s *= k; render(); };
+let drag = null;
+$('c').onpointerdown = e => drag = [e.clientX, e.clientY]; addEventListener('pointerup', () => drag = null);
+$('c').onpointermove = e => {
+  if (drag && view) { view.ox += e.clientX - drag[0]; view.oy += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; render(); return; }
+  if (!view) return;   // hover: nearest recorded point -> driver, lap time, speed there
+  const x = (e.offsetX - view.ox) / view.s, y = (e.offsetY - view.oy) / view.s; let best = null;
+  for (const l of shown()) if (!hidden.has(l.name)) l.xy.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (i && (!best || d < best.d)) best = { d, l, i }; });
+  const tip = $('tip');
+  if (!best || best.d * view.s > 12) { tip.style.display = 'none'; return; }
+  const a = best.l.xy[best.i - 1], b = best.l.xy[best.i], v = Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(b[2] - a[2], 1e-3);
+  tip.textContent = `${best.l.name} · lap ${best.l.time.toFixed(3)} · ${(v * 3.6).toFixed(0)} km/h · ${best.i} m`;
+  Object.assign(tip.style, { display: 'block', left: e.clientX + 14 + 'px', top: e.clientY + 10 + 'px' });
+};
+addEventListener('resize', render);
+load();
+</script></body></html>

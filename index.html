@@ -851,7 +851,8 @@ function recordLap() {
   const lap = { n: laps.n, time: +laps.last.toFixed(3), sectors: lastStats.sectors.map(x => +x.toFixed(3)),
     segs: lastStats.segs.map(s => +s.time.toFixed(3)), tele: perMetre(lapLog, track.N, laps.last), date: new Date().toISOString(), valid: laps.lastValid !== false };
   logData('lap', { ...lap, track: T.def?.id ?? 'custom', rev: !!$('dir').value, kart: P.id, kartNo: PM.no ?? null, mode: $('mode').value, race: !!race,
-    wet, night, online: net?.code ?? null, field: racers().length, level: +$('level').value, input: padGp ? 'pad' : 'kb', angel: angel ? +angel.time.toFixed(3) : null, N: track.N });
+    wet, night, online: net?.code ?? null, field: racers().length, level: +$('level').value, input: padGp ? 'pad' : 'kb', angel: angel ? +angel.time.toFixed(3) : null, N: track.N,
+    xy: D.rec.map(r => [+r[0].toFixed(2), +r[1].toFixed(2), +r[2].toFixed(2)]) });   // the driven path, every metre (lines.html)
   if (!raceRec || raceRec.saved) startRaceRec();   // own track: the racing line only exists after the first lap
   Object.assign(raceRec, { reaction: race?.react ?? null, penalty: me.pen, jump: !!race?.jump });
   raceRec.laps.push(lap); storeRec();
