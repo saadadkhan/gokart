@@ -236,6 +236,7 @@ let T, P, kart, laps, simT = 0, pending, down, camMode = localStorage.getItem('k
 const keys = {};
 const TYRE_R = 0.36;   // tyre-wall stack radius (m)
 const KERB = 0.8;      // kerb width outside the asphalt (m)
+const HIT_SCALE = 0.9;  // wall contact outline = 90% of the kart (tyre sidewalls give a little)
 const RES = 0.1;       // metres per mask pixel (physics + walls)
 // metres of grass between asphalt and tyre wall: the built-in tracks have tyres right at the edge, uploads get 3 m
 const runoff = () => T.def ? T.def.runoff ?? (ENV().kerbs ? KERB + TYRE_R : 0.6) : 3;   // kerbs: tyres start where the kerb ends   // GP circuits: grass run-off before the barrier
@@ -1645,7 +1646,7 @@ function rescue() {
 // Returns that point's body offset [u along, w across], or null.
 const OUTLINE = [[1, 0], [1, 1], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, -1], [-1, 0]];
 function wallHit(k = kart) {
-  const c = Math.cos(k.psi), s = Math.sin(k.psi), h = P.length / 2, hw = P.width / 2;
+  const c = Math.cos(k.psi), s = Math.sin(k.psi), h = P.length / 2 * HIT_SCALE, hw = P.width / 2 * HIT_SCALE;
   for (const [a, b] of OUTLINE) { const u = a * h, w = b * hw; if (cell(k.x + c * u - s * w, k.y + s * u + c * w, T.zone) !== 1) return [u, w]; }
   return null;
 }
