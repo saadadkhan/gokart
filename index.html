@@ -235,9 +235,10 @@ const $ = id => document.getElementById(id);
 let T, P, kart, laps, simT = 0, pending, down, camMode = localStorage.getItem('kartsim:cam') === 'chase' ? 0 : 1, customDef = null;
 const keys = {};
 const TYRE_R = 0.36;   // tyre-wall stack radius (m)
+const KERB = 0.8;      // kerb width outside the asphalt (m)
 const RES = 0.1;       // metres per mask pixel (physics + walls)
 // metres of grass between asphalt and tyre wall: the built-in tracks have tyres right at the edge, uploads get 3 m
-const runoff = () => T.def ? T.def.runoff ?? 0.6 : 3;   // GP circuits: grass run-off before the barrier
+const runoff = () => T.def ? T.def.runoff ?? (ENV().kerbs ? KERB + TYRE_R : 0.6) : 3;   // kerbs: tyres start where the kerb ends   // GP circuits: grass run-off before the barrier
 
 // ================= mask helpers =================
 function boxPass(src, dst, w, h, r, dilate, horiz) {
@@ -285,6 +286,17 @@ function finishTrack(shape, mppShape, start, widthM, name) {
   }
   g.putImageData(d, 0, 0);
   return { mask, map: c, w: W, h: H, mpp: res, start, widthM, name };
+}
+
+// The asphalt grown by e metres on each side. Traced tracks: a wider round stroke (exact on diagonals, unlike the box dilate).
+function grow(e) {
+  if (!T.def) return dilate(T.mask, T.w, T.h, Math.max(0, Math.round(e / T.mpp)));
+  const k = T.def.widthM / T.def.widthPx / T.mpp, [c, g] = canvas(T.w, T.h);
+  g.strokeStyle = '#fff'; g.lineWidth = (T.def.widthM + 2 * e) / T.mpp; g.lineJoin = g.lineCap = 'round';
+  g.beginPath(); catmullRom(trackPts(T.def)).forEach(([x, y], i) => i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)); g.closePath(); g.stroke();
+  const d = g.getImageData(0, 0, T.w, T.h).data, o = new Uint8Array(T.w * T.h);
+  for (let i = 0; i < o.length; i++) o[i] = d[i * 4 + 3] > 127 || T.mask[i];
+  return o;
 }
 
 // Built-in: draw the traced centerline as a thick round-capped stroke
@@ -361,7 +373,7 @@ function groundTexture() {
     g.beginPath(); catmullRom(trackPts(T.def)).forEach(([x, y], i) => i ? g.lineTo(x * m, y * m) : g.moveTo(x * m, y * m)); g.closePath();
     g.lineJoin = g.lineCap = 'round';
     if (E.kerbs) {
-      g.lineWidth = wM + 1.6 / res; g.lineCap = 'butt'; g.setLineDash([1 / res, 1 / res]);   // round caps would swallow the stripes
+      g.lineWidth = wM + 2 * KERB / res; g.lineCap = 'butt'; g.setLineDash([1 / res, 1 / res]);   // round caps would swallow the stripes
       g.strokeStyle = '#c81e1e'; g.stroke(); g.lineDashOffset = 1 / res; g.strokeStyle = '#ececec'; g.stroke(); g.setLineDash([]); g.lineCap = 'round';
     }
     if (E.edgeLine) { g.lineWidth = wM + 0.1 / res; g.strokeStyle = '#e8e8e8'; g.stroke(); }
@@ -434,8 +446,8 @@ function buildWorld() {
   world.add(grass, ground);
 
   // Tyre walls runoff() metres outside the asphalt; the same zone is the collision boundary
-  const zone = dilate(T.mask, T.w, T.h, Math.max(1, Math.round(runoff() / m)));
-  T.zone = dilate(T.mask, T.w, T.h, Math.max(0, Math.round((runoff() - TYRE_R) / m)));   // collide with the tyres' inner face, not their centres
+  const zone = grow(runoff());
+  T.zone = grow(runoff() - TYRE_R);   // collide with the tyres' inner face, not their centres
   const step = Math.max(1, Math.round(0.62 / m)), seen = new Set(), pts = [];
   for (let y = 1; y < T.h - 1; y++) for (let x = 1; x < T.w - 1; x++) {
     const i = y * T.w + x;
