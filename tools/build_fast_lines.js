@@ -1,5 +1,5 @@
 // Minimum-lap-time racing lines for the Dhaka tracks -> fastlines.js
-//   node tools/build_fast_lines.js [trackId ...]      (default: xtreme courtside; a few minutes per track)
+//   node tools/build_fast_lines.js [trackId ...]      (default: xtreme-acw courtside; a few minutes per track)
 //
 // 1. The kart's real capability is measured from physics.js: full-throttle acceleration at every speed, full-brake decel.
 // 2. Quasi-steady lap time: corner speed from grip (friction ellipse with the longitudinal limits) and the kart's
@@ -93,7 +93,7 @@ function build(def, P) {
   return { N, time: +best.time.toFixed(3), how: best.how, al: Array.from(best.al, x => +x.toFixed(3)) };
 }
 
-const ids = process.argv.slice(2).length ? process.argv.slice(2) : ['xtreme', 'courtside'];
+const ids = process.argv.slice(2).length ? process.argv.slice(2) : ['xtreme-acw', 'courtside'];
 const P = kartParams(KARTS[0]);
 const file = K + 'fastlines.js';
 let out = {};

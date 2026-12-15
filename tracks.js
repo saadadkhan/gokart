@@ -11,7 +11,8 @@ const TRACKS = [
     // on the left straight; the two lines to the top of the map (pit lane) are not part of the lap.
     // lengthM: not published. The 2023 event record is 25.65 s and regulars lap 27-28 s; the minimum-time line in the
     // sim gives ~25 s at 285 m (6 m wide), so that is the scale.
-    id: 'xtreme', name: 'Xtreme Racing · Fantasy Kingdom', image: 'assets/tracks/xtreme-k.png', size: [1230, 1234], widthM: 5, lengthM: 235,
+    // id was 'xtreme' when it ran clockwise; the real direction is anticlockwise (owner, 2026-12-15)
+    id: 'xtreme-acw', name: 'Xtreme Racing · Fantasy Kingdom', image: 'assets/tracks/xtreme-k.png', size: [1230, 1234], widthM: 5, lengthM: 235, reverse: true,
     // photo: pale grey asphalt, red/white kerbs, tyre walls of red, white and black stacks, grass strips, infield trees,
     // tall floodlights (night racing), beige perimeter wall, the Fantasy Kingdom Ferris wheel behind.
     env: { asphalt: '#6b6c6a', kerbs: true, edgeLine: true, centreDash: false, tyres: ['#c81e1e', '#e6e6e6', '#161616', '#161616'], tyreRows: 3,

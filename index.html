@@ -1636,7 +1636,7 @@ function wallHit(k = kart) {
 }
 
 // ================= UI =================
-const SHOWN_TRACKS = ['xtreme'];   // the others are hidden, not deleted: add their ids back here (or empty this list for all)
+const SHOWN_TRACKS = ['xtreme-acw'];   // the others are hidden, not deleted: add their ids back here (or empty this list for all)
 for (const t of TRACKS.filter(t => !SHOWN_TRACKS.length || SHOWN_TRACKS.includes(t.id))) {   // grouped: your tracks, India, world karting, Grand Prix
   let og = [...$('track').children].find(o => o.label === t.group);
   if (!og) { og = document.createElement('optgroup'); og.label = t.group; $('track').append(og); }
