@@ -29,6 +29,10 @@ async function redis(cmds) {   // [[cmd, ...args], ...] -> [result, ...], in one
     if (c === 'LRANGE') return (get(k) ?? []).slice(a[0], a[1] === -1 ? undefined : a[1] + 1);
     if (c === 'LLEN') return (get(k) ?? []).length;
     if (c === 'DEL') { mem.delete(k); return 1; }
+    if (c === 'ZADD') { const z = get(k) ?? new Map(), lt = a[0] === 'LT', [sc, m] = lt ? a.slice(1) : a; const old = z.get(m);
+      if (old === undefined || !lt || +sc < old) z.set(m, +sc); mem.set(k, { v: z, exp: now + TTL * 1000 }); return old === undefined ? 1 : 0; }
+    if (c === 'ZREM') { get(k)?.delete(a[0]); return 1; }
+    if (c === 'ZRANGE') return [...(get(k) ?? new Map())].sort((x, y) => x[1] - y[1]).slice(a[0], a[1] + 1).flatMap(([m, sc]) => [m, String(sc)]);
   });
 }
 

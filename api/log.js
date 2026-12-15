@@ -1,17 +1,25 @@
-// Player data for our own analysis (never shown in the game). Same Redis as api/signal.js; kept forever.
+// Player data for our own analysis (never shown in the game, except each player's best lap on the leaderboard). Same Redis as api/signal.js; kept forever.
 //   POST { kind: 'start'|'ping'|'driver'|'end'|'lap', sid, pid, name, kg, ... }   (the game, fire and forget)
 //        start/ping/driver/end -> list log:events (who plays, when, how long: one ping a minute while the tab is open)
 //        lap                   -> list log:laps   (time, sectors, corner times, telemetry per metre, settings)
 //   GET  ?key=ADMIN_KEY&list=events|laps&from=0&n=500   -> { total, from, items }   (export, oldest first)
 //   GET  ?key=ADMIN_KEY&list=stats                      -> who is on now / racing now, players, play time (admin.html shows it)
+//   GET  ?list=board&track=ID                           -> [{ name, time }] each player's best clean lap (public, leaderboard.html)
+//   GET  ?key=ADMIN_KEY&list=board&rebuild=1            -> rebuild the boards from log:laps;  &track=ID&remove=NAME drops a name
 // Nobody gets at Redis itself: its credentials live only in Vercel's server env. The browser can only add records
 // (checked, capped, rate limited per IP); reading needs ADMIN_KEY.
 const crypto = require('crypto');
 const { redis } = require('./signal.js');
 const LISTS = { events: 'log:events', laps: 'log:laps' }, KINDS = ['start', 'ping', 'driver', 'end', 'lap'];
 const id = s => typeof s === 'string' && /^[a-z0-9]{6,30}$/.test(s);
+// Leaderboards: sorted set per track, member = player name, score = best clean lap (ZADD LT keeps the lower).
+// Only tracks listed here, and nothing faster than its floor (a hand-made POST can still fake a plausible lap).
+const BOARDS = { 'xtreme-acw': 20, 'xtreme-acw-rev': 20 };   // track id -> fastest believable lap (s)
+const OLD_IDS = { 'xtreme-rev': 'xtreme-acw', xtreme: 'xtreme-acw-rev' };   // Xtreme's direction swap, 2026-12-15
+const boardAdd = l => { const t = OLD_IDS[l.track] ?? l.track, time = +l.time;
+  return l.valid !== false && l.name && BOARDS[t] && time >= BOARDS[t] && time < 600 ? [['ZADD', 'board:' + t, 'LT', +time.toFixed(3), l.name]] : []; };
 
-function send(res, code, body) { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(body)); }
+function send(res, code, body, cached) { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); if (!cached) res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(body)); }
 const keyOk = k => { const a = Buffer.from(String(k ?? '')), b = Buffer.from(process.env.ADMIN_KEY ?? ''); return b.length >= 16 && a.length === b.length && crypto.timingSafeEqual(a, b); };
 
 // ponytail: reads every event on each call; fine to ~100k events, then keep running totals in Redis hashes instead.
@@ -45,7 +53,24 @@ module.exports = async function handler(req, res) {
   try {
     const q = req.query ?? Object.fromEntries(new URL(req.url, 'http://x').searchParams);
     if (req.method === 'GET') {
+      if (q.list === 'board' && !q.key) {
+        if (!BOARDS[q.track]) return send(res, 400, { error: 'track = ' + Object.keys(BOARDS).join(' | ') });
+        const [flat] = await redis([['ZRANGE', 'board:' + q.track, 0, 199, 'WITHSCORES']]), out = [];
+        for (let i = 0; i < (flat ?? []).length; i += 2) out.push({ name: flat[i], time: +flat[i + 1] });
+        res.setHeader('Cache-Control', 'public, s-maxage=15'); return send(res, 200, out, true);
+      }
       if (!keyOk(q.key)) return send(res, 403, { error: 'forbidden' });
+      if (q.list === 'board') {
+        if (q.remove) { await redis([['ZREM', 'board:' + q.track, q.remove]]); return send(res, 200, { ok: true }); }
+        if (!q.rebuild) return send(res, 400, { error: 'rebuild=1 or track + remove' });
+        const [n] = await redis([['LLEN', LISTS.laps]]); let added = 0;
+        for (let from = 0; from < n; from += 200) {
+          const [items] = await redis([['LRANGE', LISTS.laps, from, from + 199]]);
+          const cmds = (items ?? []).flatMap(x => boardAdd(typeof x === 'string' ? JSON.parse(x) : x));
+          if (cmds.length) { await redis(cmds); added += cmds.length; }
+        }
+        return send(res, 200, { laps: n, added });
+      }
       if (q.list === 'stats') return send(res, 200, await stats());
       const list = LISTS[q.list]; if (!list) return send(res, 400, { error: 'list = events | laps | stats' });
       const from = Math.max(0, +q.from || 0), n = Math.min(2000, Math.max(1, +q.n || 500));
@@ -62,7 +87,7 @@ module.exports = async function handler(req, res) {
     if (!KINDS.includes(b.kind) || !id(b.sid) || !id(b.pid)) return send(res, 400, { error: 'bad record' });
     b.name = String(b.name ?? '').slice(0, 12); b.kg = Math.round(+b.kg) || null;
     b.at = new Date().toISOString(); b.country = req.headers?.['x-vercel-ip-country'] ?? null;
-    await redis([['RPUSH', b.kind === 'lap' ? LISTS.laps : LISTS.events, JSON.stringify(b)]]);
+    await redis([['RPUSH', b.kind === 'lap' ? LISTS.laps : LISTS.events, JSON.stringify(b)], ...(b.kind === 'lap' ? boardAdd(b) : [])]);
     return send(res, 200, { ok: true });
   } catch (e) { return send(res, 500, { error: String(e.message || e) }); }
 };

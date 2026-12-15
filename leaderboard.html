@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KartSim · leaderboard</title>
+<style>
+  body { background: #0b0d10; color: #dde; font: 15px system-ui; margin: 0; padding: 24px; display: flex; flex-direction: column; align-items: center }
+  h1 { font: 900 italic 30px system-ui; margin: 0 0 4px } h1 span { color: #ff3b30 } p { color: #9ab; margin: 0 0 16px; font-size: 13px }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px } .tabs button { background: #ffffff14; color: #fff; border: 1px solid #ffffff22; border-radius: 10px; padding: 10px 16px; font: 700 14px system-ui; cursor: pointer }
+  .tabs button.on { background: #ff3b30; border-color: #ff3b30 }
+  table { border-collapse: collapse; width: min(460px, 100%) } td { padding: 8px 10px; border-bottom: 1px solid #ffffff12 }
+  td.p { color: #9ab; width: 2em; text-align: right } td.t { text-align: right; font: 700 16px ui-monospace, monospace; color: #fff } td.g { text-align: right; color: #9ab; font: 13px ui-monospace, monospace; width: 5em }
+  tr.me td { background: #ff3b3022 } tr:nth-child(1) td.p { color: #ffd21a } tr:nth-child(2) td.p { color: #d0d6dc } tr:nth-child(3) td.p { color: #d08a4a }
+  a { color: #9ab }
+</style></head><body>
+<h1>KART<span>SIM</span> · LEADERBOARD</h1>
+<p>Xtreme Racing · Fantasy Kingdom · each driver's best clean lap</p>
+<div class="tabs"><button data-t="xtreme-acw">Normal</button><button data-t="xtreme-acw-rev">Reversed</button></div>
+<table id="out"><tr><td>Loading…</td></tr></table>
+<p style="margin-top:16px"><a href="/">← back to the game</a></p>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), me = localStorage.getItem('kartsim:name');
+let track = new URLSearchParams(location.search).get('track') === 'xtreme-acw-rev' ? 'xtreme-acw-rev' : 'xtreme-acw';
+async function load() {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === track));
+  let rows; try { const r = await fetch(`/api/log?list=board&track=${track}`); rows = r.ok ? await r.json() : null; } catch {}
+  const out = document.getElementById('out');
+  if (!rows) return out.innerHTML = '<tr><td>Could not load the leaderboard.</td></tr>';
+  if (!rows.length) return out.innerHTML = '<tr><td>No laps yet: set one!</td></tr>';
+  out.innerHTML = rows.map((r, i) => `<tr class="${r.name === me ? 'me' : ''}"><td class="p">${i + 1}</td><td>${esc(r.name)}</td><td class="t">${r.time.toFixed(3)}</td><td class="g">${i ? '+' + (r.time - rows[0].time).toFixed(3) : ''}</td></tr>`).join('');
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { track = b.dataset.t; load(); });
+load(); setInterval(load, 30000);
+</script></body></html>
