@@ -236,7 +236,7 @@ let T, P, kart, laps, simT = 0, pending, down, camMode = localStorage.getItem('k
 const keys = {};
 const TYRE_R = 0.36;   // tyre-wall stack radius (m)
 const KERB = 0.8;      // kerb width outside the asphalt (m)
-const HIT_SCALE = 0.9;  // wall contact outline = 90% of the kart (tyre sidewalls give a little)
+const HIT_SCALE = 0.8;  // wall contact outline = 80% of the kart (tyre sidewalls give a little)
 const RES = 0.1;       // metres per mask pixel (physics + walls)
 // metres of grass between asphalt and tyre wall: the built-in tracks have tyres right at the edge, uploads get 3 m
 const runoff = () => T.def ? T.def.runoff ?? (ENV().kerbs ? KERB + TYRE_R : 0.6) : 3;   // kerbs: tyres start where the kerb ends   // GP circuits: grass run-off before the barrier
@@ -1651,7 +1651,7 @@ function wallHit(k = kart) {
   return null;
 }
 // Bounce off the wall: pushed out along the wall normal, then an impulse along the wall normal at the contact point
-// (restitution 0.3, Coulomb friction 0.5 along the wall), so a glancing hit scrapes and turns the kart instead of
+// (restitution 0.3, Coulomb friction 0.2 along the wall), so a glancing hit scrapes and turns the kart instead of
 // throwing it backwards. Returns the impact speed (m/s).
 function wallBounce(k, KP, x0, y0, psi0) {
   const hit = wallHit(k); if (!hit) return 0;
@@ -1667,7 +1667,7 @@ function wallBounce(k, KP, x0, y0, psi0) {
   const vn = Vx * nx + Vy * ny; if (vn >= 0) return 0;
   const rn = rx * ny - ry * nx, jn = -1.3 * vn / (1 / KP.m + rn * rn / KP.Iz);   // normal impulse
   const tx = -ny, ty = nx, vt = Vx * tx + Vy * ty, rt = rx * ty - ry * tx;
-  const jt = -Math.sign(vt) * Math.min(0.5 * jn, Math.abs(vt) / (1 / KP.m + rt * rt / KP.Iz));   // friction impulse
+  const jt = -Math.sign(vt) * Math.min(0.2 * jn, Math.abs(vt) / (1 / KP.m + rt * rt / KP.Iz));   // friction impulse
   const Jx = jn * nx + jt * tx, Jy = jn * ny + jt * ty;
   const Wx = k.vx * C - k.vy * S + Jx / KP.m, Wy = k.vx * S + k.vy * C + Jy / KP.m;
   k.vx = Wx * C + Wy * S; k.vy = -Wx * S + Wy * C; k.r += (rx * Jy - ry * Jx) / KP.Iz;
