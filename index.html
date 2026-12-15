@@ -1691,6 +1691,14 @@ function claimOld() {   // data saved before drivers existed belongs to whoever 
   }
 }
 claimOld();
+// Xtreme's normal direction became anticlockwise (id xtreme-acw): same geometry as the old 'xtreme-rev', and the old
+// clockwise 'xtreme' is now 'xtreme-acw-rev'. Move bests + ghosts across; keep the faster if both exist.
+for (const k of Object.keys(localStorage)) {
+  const m = k.match(/^(kartsim:.+):xtreme(-rev)?(:[^:]+(?::wet)?)$/); if (!m) continue;
+  const to = `${m[1]}:${m[2] ? 'xtreme-acw' : 'xtreme-acw-rev'}${m[3]}`, lap = s => { try { return JSON.parse(s)?.lap || Infinity; } catch { return Infinity; } };
+  if (lap(localStorage.getItem(k)) < lap(localStorage.getItem(to))) localStorage.setItem(to, localStorage.getItem(k));
+  localStorage.removeItem(k);
+}
 whoLabel(); driverName ? logStart() : showWho();
 setInterval(() => logData('ping', { driving: !menuOpen && !document.hidden, track: T.def?.id ?? null, mode: race ? 'race' : $('mode').value, online: net?.code ?? null }), 60000);
 addEventListener('pagehide', () => logData('end'));

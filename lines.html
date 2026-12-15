@@ -29,7 +29,7 @@ async function load() {
   for (let from = 0; ; from += 2000) {
     const r = await fetch(`/api/log?list=laps&from=${from}&n=2000&key=${encodeURIComponent(key)}`);
     if (!r.ok) { $('msg').textContent = r.status === 403 ? 'Wrong key: open lines.html#YOUR_ADMIN_KEY' : 'Error ' + r.status; return; }
-    const d = await r.json(); laps.push(...d.items.filter(l => l.xy?.length > 10));
+    const d = await r.json(); laps.push(...d.items.filter(l => l.xy?.length > 10).map(l => ({ ...l, track: { xtreme: 'xtreme-acw-rev', 'xtreme-rev': 'xtreme-acw' }[l.track] ?? l.track })));   // Xtreme's direction ids swapped on 2026-12-15
     if (from + 2000 >= d.total) break;
   }
   const ids = [...new Set(laps.map(l => l.track))];
