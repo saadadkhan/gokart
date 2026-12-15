@@ -234,6 +234,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const $ = id => document.getElementById(id);
 let T, P, kart, laps, simT = 0, pending, down, camMode = localStorage.getItem('kartsim:cam') === 'chase' ? 0 : 1, customDef = null;
 const keys = {};
+const TYRE_R = 0.36;   // tyre-wall stack radius (m)
 const RES = 0.1;       // metres per mask pixel (physics + walls)
 // metres of grass between asphalt and tyre wall: the built-in tracks have tyres right at the edge, uploads get 3 m
 const runoff = () => T.def ? T.def.runoff ?? 0.6 : 3;   // GP circuits: grass run-off before the barrier
@@ -434,7 +435,7 @@ function buildWorld() {
 
   // Tyre walls runoff() metres outside the asphalt; the same zone is the collision boundary
   const zone = dilate(T.mask, T.w, T.h, Math.max(1, Math.round(runoff() / m)));
-  T.zone = zone;
+  T.zone = dilate(T.mask, T.w, T.h, Math.max(0, Math.round((runoff() - TYRE_R) / m)));   // collide with the tyres' inner face, not their centres
   const step = Math.max(1, Math.round(0.62 / m)), seen = new Set(), pts = [];
   for (let y = 1; y < T.h - 1; y++) for (let x = 1; x < T.w - 1; x++) {
     const i = y * T.w + x;
@@ -442,7 +443,7 @@ function buildWorld() {
     const key = ((y / step) | 0) * 1e5 + ((x / step) | 0);
     if (!seen.has(key)) { seen.add(key); pts.push(x * m, y * m); }
   }
-  const tyreGeo = new THREE.TorusGeometry(0.26, 0.1, 8, 16); tyreGeo.rotateX(Math.PI / 2);
+  const tyreGeo = new THREE.TorusGeometry(TYRE_R - 0.1, 0.1, 8, 16); tyreGeo.rotateX(Math.PI / 2);
   const n = pts.length / 2, R = E.tyreRows, stack = new THREE.InstancedMesh(tyreGeo, std(0xffffff, { roughness: 0.9 }), n * R);
   const mat = new THREE.Matrix4(), cols = E.tyres.map(c => new THREE.Color(c));   // painted stacks, colour cycling along the wall
   // order wall points along the track (nearest racing-line index) so the colour pattern runs along it, not in scan order
@@ -1628,11 +1629,36 @@ function rescue() {
   camPos.set(0, 0, 0);
 }
 
-// Tyre wall hit: nose or tail inside the wall -> undo the move and bounce
-// ponytail: crude bounce (reverse + damp); use the wall normal from the mask gradient if it feels wrong
+// Tyre wall: any of 8 points on the kart's outline (corners, nose, tail, sides) inside the tyres = contact.
+// Returns that point's body offset [u along, w across], or null.
+const OUTLINE = [[1, 0], [1, 1], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, -1], [-1, 0]];
 function wallHit(k = kart) {
-  const c = Math.cos(k.psi), s = Math.sin(k.psi), h = P.length / 2;
-  return cell(k.x + c * h, k.y + s * h, T.zone) !== 1 || cell(k.x - c * h, k.y - s * h, T.zone) !== 1;
+  const c = Math.cos(k.psi), s = Math.sin(k.psi), h = P.length / 2, hw = P.width / 2;
+  for (const [a, b] of OUTLINE) { const u = a * h, w = b * hw; if (cell(k.x + c * u - s * w, k.y + s * u + c * w, T.zone) !== 1) return [u, w]; }
+  return null;
+}
+// Bounce off the wall: pushed out along the wall normal, then an impulse along the wall normal at the contact point
+// (restitution 0.3, Coulomb friction 0.5 along the wall), so a glancing hit scrapes and turns the kart instead of
+// throwing it backwards. Returns the impact speed (m/s).
+function wallBounce(k, KP, x0, y0, psi0) {
+  const hit = wallHit(k); if (!hit) return 0;
+  const c = Math.cos(k.psi), s = Math.sin(k.psi), px = k.x + c * hit[0] - s * hit[1], py = k.y + s * hit[0] + c * hit[1];
+  let nx = 0, ny = 0;   // wall normal (towards the track): average direction to free cells around the contact
+  for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, dx = Math.cos(a), dy = Math.sin(a); if (cell(px + dx * 0.5, py + dy * 0.5, T.zone) === 1) { nx += dx; ny += dy; } }
+  const nl = Math.hypot(nx, ny); if (nl < 1e-6) { k.x = x0; k.y = y0; k.psi = psi0; k.vx *= -0.3; k.vy *= -0.3; k.r *= 0.5; return 0; }
+  nx /= nl; ny /= nl;
+  for (let i = 0; i < 80 && wallHit(k); i++) { k.x += nx * 0.01; k.y += ny * 0.01; }   // push out along the normal: keeps the slide along the wall
+  if (wallHit(k)) { k.x = x0; k.y = y0; k.psi = psi0; }
+  const C = Math.cos(k.psi), S = Math.sin(k.psi), rx = C * hit[0] - S * hit[1], ry = S * hit[0] + C * hit[1];
+  const Vx = k.vx * C - k.vy * S - k.r * ry, Vy = k.vx * S + k.vy * C + k.r * rx;   // contact point velocity
+  const vn = Vx * nx + Vy * ny; if (vn >= 0) return 0;
+  const rn = rx * ny - ry * nx, jn = -1.3 * vn / (1 / KP.m + rn * rn / KP.Iz);   // normal impulse
+  const tx = -ny, ty = nx, vt = Vx * tx + Vy * ty, rt = rx * ty - ry * tx;
+  const jt = -Math.sign(vt) * Math.min(0.5 * jn, Math.abs(vt) / (1 / KP.m + rt * rt / KP.Iz));   // friction impulse
+  const Jx = jn * nx + jt * tx, Jy = jn * ny + jt * ty;
+  const Wx = k.vx * C - k.vy * S + Jx / KP.m, Wy = k.vx * S + k.vy * C + Jy / KP.m;
+  k.vx = Wx * C + Wy * S; k.vy = -Wx * S + Wy * C; k.r += (rx * Jy - ry * Jx) / KP.Iz;
+  return -vn;
 }
 
 // ================= UI =================
@@ -2126,14 +2152,14 @@ function frame(now) {
   let on = true;
   while (acc >= DT) {
     acc -= DT; simT += DT;
-    const x0 = kart.x, y0 = kart.y;
+    const x0 = kart.x, y0 = kart.y, psi0 = kart.psi;
     on = onTrack(kart.x, kart.y);
     step(kart, inp, sMe[on ? 0 : 1], DT, PM);
-    if (wallHit()) { bump = Math.max(bump, Math.min(1, Math.hypot(kart.vx, kart.vy) * 0.12)); kart.x = x0; kart.y = y0; kart.vx *= -0.3; kart.vy *= -0.3; kart.r *= 0.5; }
+    const hitV = wallBounce(kart, PM, x0, y0, psi0); if (hitV) bump = Math.max(bump, Math.min(1, hitV * 0.15));
     bots.forEach((b, i) => {
-      const k = b.k, bx = k.x, by = k.y;
+      const k = b.k, bx = k.x, by = k.y, bpsi = k.psi;
       step(k, binp[i], sB[i][onTrack(k.x, k.y) ? 0 : 1], DT, b.P);
-      if (wallHit(k)) { k.x = bx; k.y = by; k.vx *= -0.3; k.vy *= -0.3; k.r *= 0.5; }
+      wallBounce(k, b.P, bx, by, bpsi);
     });
     for (let i = 0; i < ks.length; i++) {
       for (let j = i + 1; j < ks.length; j++) hitPair(ks[i], ks[j], i === 0);
