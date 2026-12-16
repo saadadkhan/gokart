@@ -113,33 +113,60 @@ function trackProgress(e, pts, t, first) {
 
 // Bot driver: pure pursuit on its racing line (shifted sideways to pass), speed = line speed * skill.
 // line = { pts, v }. b.li = its index on that line. others = kart states. onTrack(x, y) keeps the passing lane on the asphalt.
-// b.agg (0..1) = aggression: looks further for a pass, dives to the inside of the next corner, follows closer (bumps),
-// and defends by moving across on whoever is closing from behind.
+// b.agg (0..1) = aggression: looks further for a pass, dives to the inside of the next corner, follows closer,
+// and defends by moving across on whoever is closing from behind. Contact is an accident, not a tactic.
 function botInput(b, line, P, others, onTrack, dt) {
   const { pts, v } = line, N = pts.length, k = b.k, c = Math.cos(k.psi), s = Math.sin(k.psi), agg = b.agg ?? 0;
   b.li = nearestIdx(pts, b.li, k.x, k.y);
+  const far = (pts[b.li][0] - k.x) ** 2 + (pts[b.li][1] - k.y) ** 2;
+  if (far > 36) b.li = nearestIdx(pts, null, k.x, k.y);   // knocked > 6 m off its line: find it again (the windowed search loses it)
   const sp = Math.hypot(k.vx, k.vy);
   // which side is the inside of the next corner (+1 = the normalAt side)
   const tg = j => { const p = pts[(b.li + j) % N], q = pts[(b.li + j + 3) % N]; return [q[0] - p[0], q[1] - p[1]]; };
   const [t1, t2] = [tg(8), tg(22)], inside = Math.sign(t1[0] * t2[1] - t1[1] * t2[0]) || 1;
-  let lane = b.lane, cap = Infinity, defend = null, attack = false;
+  // Racecraft. Others in our frame: ahead (m, centre to centre, + = in front), lat (m, + = left), ov (their speed along our heading).
+  // Follow at a gap that grows with speed (closer when aggressive) and never close faster than that: brakes when they brake.
+  // Pass only into a lane that is free; defend with one move, never across a kart that is already alongside.
+  const near = [];
   for (const o of others) {
     if (o === k) continue;
-    const dx = o.x - k.x, dy = o.y - k.y, ahead = dx * c + dy * s, lat = -dx * s + dy * c;
-    const ov = (o.vx * Math.cos(o.psi) - o.vy * Math.sin(o.psi)) * c + (o.vx * Math.sin(o.psi) + o.vy * Math.cos(o.psi)) * s;
-    if (ahead > 0 && ahead < 12 + 8 * agg && Math.abs(lat) < 1.7 && ov < sp + 0.3 + agg) {
-      attack = true;
-      lane = agg > 0.3 ? inside * 1.5 : lat > 0 ? -1.3 : 1.3;               // aggressive: dive up the inside
-      if (Math.sign(lane) === Math.sign(lat) && Math.abs(lat) < 1.2) lane = -lane;   // ...unless it's sitting there
-      if (ahead < 4 - 2.2 * agg && Math.abs(lat) < 1.2) cap = Math.min(cap, Math.max(1.5, ov - 0.5 + agg));   // no room: follow (close = bump)
-    } else if (agg > 0 && ahead < 0 && ahead > -8 && ov > sp + 0.3 && Math.abs(lat) < 2.5) defend = lat;   // someone closing behind
+    const dx = o.x - k.x, dy = o.y - k.y, lat = -dx * s + dy * c;
+    if (dx * dx + dy * dy > 625 || Math.abs(lat) > 4) continue;
+    // ahead = metres along our line, not straight-line distance: in a hairpin a kart further back can sit "in front"
+    const j = nearestIdx(pts, (b.li - 12 + N) % N, o.x, o.y);
+    if ((pts[j][0] - o.x) ** 2 + (pts[j][1] - o.y) ** 2 > 16) continue;   // not on this stretch of track
+    const ahead = ((j - b.li + N + N / 2) % N) - N / 2;
+    if (ahead < -10 || ahead > 20) continue;
+    near.push({ ahead, lat, ov: (o.vx * Math.cos(o.psi) - o.vy * Math.sin(o.psi)) * c + (o.vx * Math.sin(o.psi) + o.vy * Math.cos(o.psi)) * s });
   }
-  if (defend != null && lane === b.lane) lane = Math.sign(defend) * agg * 1.1;   // cover their side
+  const free = (side, from = -2.5, to = 6) => !near.some(n => n.ahead > from && n.ahead < to && Math.abs(n.lat - side) < 1.4);
+  const fits = o => [6, 14].every(j => { const p = pts[(b.li + j) % N], q = normalAt(pts, (b.li + j) % N), e = o + Math.sign(o) * 0.6;   // kart in that lane stays on the asphalt
+    return onTrack(p[0] + q[0] * e, p[1] + q[1] * e); });
+  let lane = b.lane, cap = Infinity, attack = false;
+  const inPath = near.filter(n => n.ahead > 0 && Math.abs(n.lat - b.laneCur) < 1.35).sort((x, y) => x.ahead - y.ahead)[0];
+  if (inPath) {
+    const want = 2.4 + sp * (0.32 - 0.14 * agg);   // centre-to-centre gap (kart length 1.9 m): ~0.25-0.3 s at racing speed
+    cap = Math.max(0, inPath.ov + (inPath.ahead - want) * 1.2);
+    if (inPath.ahead < 12 + 8 * agg && inPath.ov < sp + 0.3 + agg) {   // catching it: look for a way past
+      const side = (agg > 0.3 ? [inside * 1.5, -inside * 1.5] : [inPath.lat > 0 ? -1.3 : 1.3, inPath.lat > 0 ? 1.3 : -1.3]).find(sd => free(sd) && fits(sd));   // aggressive: inside first
+      if (side != null) { lane = side; attack = true; }
+    }
+  }
+  const beside = near.filter(n => Math.abs(n.ahead) < 2.3 && Math.abs(n.lat) < 2.4);
+  if (!attack && agg > 0) {   // defend: someone closing from behind and not yet alongside -> one move to cover their side
+    const braking = v[(b.li + 12) % N] < v[b.li] - 1.5;   // only into a braking zone: that's where passes happen
+    const chaser = braking && near.find(n => n.ahead < -2.3 && n.ahead > -6 && n.ov > sp + 0.3 && Math.abs(n.lat) < 2.5);
+    if (chaser && !beside.length && free(Math.sign(chaser.lat) * agg * 1.1, -2, 3)) lane = Math.sign(chaser.lat) * agg * 1.1;
+  }
+  for (const n of beside) {   // alongside: never steer into them; squeezed -> ease away
+    if (Math.sign(lane - b.laneCur) === Math.sign(n.lat)) lane = b.laneCur;
+    if (Math.abs(n.lat) < 1.5) lane = b.laneCur - Math.sign(n.lat) * 0.4;
+  }
   const rate = 1.5 + 1.5 * agg;
   b.laneCur += Math.max(-dt * rate, Math.min(dt * rate, lane - b.laneCur));
   const look = Math.round(2 + sp * 0.15), t = (b.li + look) % N, n = normalAt(pts, t);
   let o = b.laneCur;
-  if (o && !onTrack(pts[t][0] + n[0] * (o + Math.sign(o) * 1.3), pts[t][1] + n[1] * (o + Math.sign(o) * 1.3))) o = b.laneCur = 0;
+  if (o && !onTrack(pts[t][0] + n[0] * (o + Math.sign(o) * 0.6), pts[t][1] + n[1] * (o + Math.sign(o) * 0.6))) o = b.laneCur = 0;
   const dx = pts[t][0] + n[0] * o - k.x, dy = pts[t][1] + n[1] * o - k.y;
   const ahead = dx * c + dy * s, lat = -dx * s + dy * c;
   const delta = Math.atan(2 * lat / (ahead * ahead + lat * lat) * (P.a + P.b));   // steer angle that arcs onto the target
@@ -147,7 +174,8 @@ function botInput(b, line, P, others, onTrack, dt) {
   const push = b.skill * (attack ? 1 + 0.06 * agg : 1);   // attacking: brake later, carry more speed (and risk it)
   const vt = Math.min(cap, v[(b.li + 2) % N] * push, v[(b.li + 6) % N] * push), err = vt - sp;
   b.stuck = sp < 1 ? (b.stuck || 0) + dt : 0;
-  if (b.stuck > 3) {   // spun / beached: put it back on the line, pointing the right way
+  if (far > 400) b.stuck = 9;   // 20 m away (no way back): reset now
+  if (b.stuck > 3) {   // spun / beached / lost: put it back on the line, pointing the right way
     const p = pts[b.li], q = pts[(b.li + 1) % N];
     Object.assign(k, { x: p[0], y: p[1], psi: Math.atan2(q[1] - p[1], q[0] - p[0]), vx: 0, vy: 0, r: 0, steer: 0 });
     b.stuck = 0; b.laneCur = 0;

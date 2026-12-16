@@ -120,8 +120,8 @@ function simLap(line, P, skill, onTrack) {
 }
 // Push the target speed along a line to its limit: up everywhere after a clean lap, capped just before wherever a lap
 // fails. Returns the fastest clean run { time, log, poses, line } (line.v = the tuned speeds), or null.
-function tuneSpeeds(pts, P, onTrack, maxIt = 60) {
-  const N = pts.length, base = speedProfile(pts, P), cap = new Float32Array(N).fill(2), s = new Float32Array(N).fill(0.95);
+function tuneSpeeds(pts, P, onTrack, maxIt = 60, base = speedProfile(pts, P)) {   // base: speeds to start from (e.g. a real driver's)
+  const N = pts.length, cap = new Float32Array(N).fill(2), s = new Float32Array(N).fill(0.95);
   let best = null, stale = 0;
   for (let it = 0; it < maxIt && stale < 10; it++) {
     const v = base.map((x, i) => x * s[i]), r = simLap({ pts, v }, P, 1, onTrack);

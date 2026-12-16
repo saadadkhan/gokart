@@ -222,6 +222,7 @@
 <script src="tracks-world.js"></script>
 <script src="tracks.js"></script>
 <script src="fastlines.js"></script>
+<script src="botlines.js"></script>
 <script src="bots.js"></script>
 <script src="net.js"></script>
 <script src="analysis.js"></script>
@@ -1286,8 +1287,13 @@ const botLineCache = new Map();
 function botLine(i) {
   const key = `${T.def.id}|${P.id}|${P.m}|${P.mu}|${i}`;
   if (!botLineCache.has(key)) {
-    const [mg, sh] = BOT_LINES[i % BOT_LINES.length];
-    const r = tuneSpeeds(idealLine(T.def, mg, sh), P, (x, y) => cell(x, y, T.mask) === 1, 15);
+    const onT = (x, y) => cell(x, y, T.mask) === 1, H = typeof BOT_LINES_REAL !== 'undefined' ? BOT_LINES_REAL[T.def.id] : null;
+    let r = null;
+    if (H?.length && ref0?.length === H[0].N) {   // a real driver's line and speeds (botlines.js), fastest for bot 0
+      const h = H[i % H.length], pts = ref0.map((p, j) => { const [nx, ny] = normalAt(ref0, j); return [p[0] + nx * h.al[j], p[1] + ny * h.al[j]]; });
+      r = tuneSpeeds(pts, P, onT, 30, Float32Array.from(h.v));
+    }
+    if (!r) { const [mg, sh] = BOT_LINES[i % BOT_LINES.length]; r = tuneSpeeds(idealLine(T.def, mg, sh), P, onT, 15); }
     botLineCache.set(key, r ? r.line : ref);   // fall back to the shared line if tuning never got a clean lap
   }
   return botLineCache.get(key);
