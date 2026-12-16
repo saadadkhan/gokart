@@ -11,20 +11,28 @@
   a { color: #9ab }
 </style></head><body>
 <h1>KART<span>SIM</span> · LEADERBOARD</h1>
-<p>Xtreme Racing · Fantasy Kingdom · each driver's best clean lap</p>
-<div class="tabs"><button data-t="xtreme-acw">Normal</button><button data-t="xtreme-acw-rev">Reversed</button></div>
+<p>Xtreme Racing · Fantasy Kingdom · each driver's best clean lap · normal = anticlockwise</p>
+<div class="tabs"><button data-t="all">All</button><button data-t="xtreme-acw">Normal</button><button data-t="xtreme-acw-rev">Reversed</button></div>
 <table id="out"><tr><td>Loading…</td></tr></table>
 <p style="margin-top:16px"><a href="/">← back to the game</a></p>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), me = localStorage.getItem('kartsim:name');
-let track = new URLSearchParams(location.search).get('track') === 'xtreme-acw-rev' ? 'xtreme-acw-rev' : 'xtreme-acw';
+const DIRS = { 'xtreme-acw': 'normal', 'xtreme-acw-rev': 'reversed' };
+let track = DIRS[new URLSearchParams(location.search).get('track')] ? new URLSearchParams(location.search).get('track') : 'all';
+const board = async t => { const r = await fetch(`/api/log?list=board&track=${t}`); if (!r.ok) throw 0; return (await r.json()).map(x => ({ ...x, dir: DIRS[t] })); };
 async function load() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === track));
-  let rows; try { const r = await fetch(`/api/log?list=board&track=${track}`); rows = r.ok ? await r.json() : null; } catch {}
+  let rows; try {
+    if (track !== 'all') rows = await board(track);
+    else {   // every player's best lap in either direction
+      const best = new Map(); for (const x of (await Promise.all(Object.keys(DIRS).map(board))).flat()) if (!(best.get(x.name)?.time <= x.time)) best.set(x.name, x);
+      rows = [...best.values()].sort((a, b) => a.time - b.time);
+    }
+  } catch {}
   const out = document.getElementById('out');
   if (!rows) return out.innerHTML = '<tr><td>Could not load the leaderboard.</td></tr>';
   if (!rows.length) return out.innerHTML = '<tr><td>No laps yet: set one!</td></tr>';
-  out.innerHTML = rows.map((r, i) => `<tr class="${r.name === me ? 'me' : ''}"><td class="p">${i + 1}</td><td>${esc(r.name)}</td><td class="t">${r.time.toFixed(3)}</td><td class="g">${i ? '+' + (r.time - rows[0].time).toFixed(3) : ''}</td></tr>`).join('');
+  out.innerHTML = rows.map((r, i) => `<tr class="${r.name === me ? 'me' : ''}"><td class="p">${i + 1}</td><td>${esc(r.name)}${track === 'all' ? ` <small style="color:#9ab">${r.dir}</small>` : ''}</td><td class="t">${r.time.toFixed(3)}</td><td class="g">${i ? '+' + (r.time - rows[0].time).toFixed(3) : ''}</td></tr>`).join('');
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { track = b.dataset.t; load(); });
 load(); setInterval(load, 30000);

@@ -1688,7 +1688,7 @@ $('track').onchange = e => selectTrack(e.target.value);
 $('kart').onchange = e => setKart(e.target.value);
 $('rescue').onclick = () => { rescue(); closeMenu(); };
 $('anabtn').onclick = () => { closeMenu(); toggleAnalysis(); };
-$('lbbtn').onclick = () => open('leaderboard.html' + ($('dir').value === 'rev' ? '?track=xtreme-acw-rev' : ''), '_blank');
+$('lbbtn').onclick = () => open('leaderboard.html', '_blank');
 $('ghost').onchange = e => { ghostMode = +e.target.value; };
 const cycleGhost = () => { ghostMode = (ghostMode + 1) % 4; $('ghost').value = ghostMode; };
 for (const id of ['mode', 'nbots', 'level', 'agg', 'start']) $(id).onchange = () => reset();
