@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>Kart Sim 3D</title>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>Kart Sim 3D</title>
 <style>
   :root { --acc: #ff3b30; --gold: #ffd21a; --glass: #0c0f14c8; --line: #ffffff1f }
   body { margin: 0; background: #000; color: #eef; font: 14px system-ui, sans-serif; overflow: hidden; user-select: none }
@@ -88,10 +89,10 @@
   #touchui[data-mode=wheel] #tw-arrows, #touchui[data-mode=wheel] #tw-centre, #touchui[data-mode=arrows] #tw-wheel, #touchui[data-mode=arrows] #tw-centre,
   #touchui[data-mode=tilt] #tw-arrows { display: none }
   #touchui[data-mode=tilt] #tw-wheel { pointer-events: none; width: 110px; height: 110px; bottom: 80px; opacity: .7 }   /* tilt: the wheel only shows the lock */
-  html.touch #minitel, html.touch #padchip, html.touch .keys, html.touch #padcfgbtn { display: none !important }   /* the thumb controls live there */
-  html.touch #dash { transform: translateX(-50%) scale(.62); transform-origin: bottom center; bottom: 4px }
-  html.touch #mini { transform: scale(.6); transform-origin: top right }
-  html.touch #tower { top: 110px; transform: scale(.8); transform-origin: top right }
+  /* phone: only the lap timer and a small map; speedo, telemetry, standings, tips go (the thumb controls need the room) */
+  html.touch #minitel, html.touch #padchip, html.touch .keys, html.touch #padcfgbtn, html.touch #dash, html.touch #tower, html.touch #info { display: none !important }
+  html.touch #mini { transform: scale(.5); transform-origin: top right; top: 6px; right: 6px }
+  html.touch #toast { top: 74px; font-size: 13px; padding: 4px 10px } html.touch #warn { top: 104px; font-size: 12px }
   html.touch #lapbox { min-width: 0; padding: 4px 12px; transform: translateX(-50%) scale(.8); transform-origin: top center; top: 4px }
   html.touch #banner { font-size: 34px }
   html.touch #menubtn kbd { display: none }
@@ -1277,7 +1278,7 @@ const TOGGLES = { night: toggleNight, cam: () => toggleCam(), line: () => toggle
 for (const b of document.querySelectorAll('#menu .tg')) b.onclick = () => { TOGGLES[b.dataset.t](); syncMenu(); };
 addEventListener('fullscreenchange', syncMenu);
 $('drive').onclick = () => {
-  if (!document.fullscreenElement && !$('drive').dataset.once) { $('drive').dataset.once = 1; toggleFS(); if (TOUCH.on) screen.orientation?.lock?.('landscape').catch(() => {}); }
+  if (!document.fullscreenElement && (TOUCH.on || !$('drive').dataset.once)) { $('drive').dataset.once = 1; toggleFS(); if (TOUCH.on) setTimeout(() => screen.orientation?.lock?.('landscape').catch(() => {}), 300); }   // phones: fullscreen every time you drive
   TOUCH.permit?.();   // iOS only lets a tap ask for tilt; also re-centres tilt
   closeMenu();
 };
