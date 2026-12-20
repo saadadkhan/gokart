@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Kart Sim 3D</title>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>Kart Sim 3D</title>
 <style>
   :root { --acc: #ff3b30; --gold: #ffd21a; --glass: #0c0f14c8; --line: #ffffff1f }
   body { margin: 0; background: #000; color: #eef; font: 14px system-ui, sans-serif; overflow: hidden; user-select: none }
@@ -70,6 +70,39 @@
   kbd { display: inline-block; min-width: 18px; text-align: center; padding: 2px 6px; border-radius: 5px; background: #222a36; border: 1px solid #ffffff30; border-bottom-width: 3px; font: 700 11px ui-monospace, monospace; color: #fff; margin-right: 2px }
   kbd.pad { background: #2b2140; border-color: #a98bff66 }
   #custom { display: none }
+  /* ---------- phones / tablets (touch.js adds html.touch) ---------- */
+  #menu #touchrow, #touchui { display: none }
+  html.touch #menu #touchrow { display: grid } html.touch body { touch-action: none; -webkit-touch-callout: none }
+  html.touch #touchui { display: block; position: fixed; inset: 0; z-index: 3; pointer-events: none }
+  #touchui > *, #touchui button { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none }
+  #touchui button { background: #0c0f14a0; color: #fff; border: 2px solid #ffffff55; border-radius: 16px; font: 800 15px system-ui; letter-spacing: 1px }
+  #touchui button.down { background: #ffffff40; border-color: #fff }
+  #tw-wheel { position: fixed; left: calc(18px + env(safe-area-inset-left)); bottom: 18px; width: 170px; height: 170px; border-radius: 50%; background: #0c0f1460 }
+  #tw-wheel svg { width: 100%; height: 100%; display: block }
+  #tw-arrows { position: fixed; left: calc(14px + env(safe-area-inset-left)); bottom: 18px; display: flex; gap: 12px }
+  #tw-arrows button { width: 92px; height: 120px; font-size: 34px }
+  #tw-centre { position: fixed; left: calc(18px + env(safe-area-inset-left)); bottom: 22px; padding: 12px 16px }
+  #tw-pedals { position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: 18px; display: flex; gap: 12px; align-items: flex-end }
+  #tw-pedals [data-k=brake] { width: 96px; height: 110px; border-color: #ff3b3099 }
+  #tw-pedals [data-k=gas] { width: 104px; height: 160px; border-color: #3ee06099 }
+  #touchui[data-mode=wheel] #tw-arrows, #touchui[data-mode=wheel] #tw-centre, #touchui[data-mode=arrows] #tw-wheel, #touchui[data-mode=arrows] #tw-centre,
+  #touchui[data-mode=tilt] #tw-arrows { display: none }
+  #touchui[data-mode=tilt] #tw-wheel { pointer-events: none; width: 110px; height: 110px; bottom: 80px; opacity: .7 }   /* tilt: the wheel only shows the lock */
+  html.touch #minitel, html.touch #padchip, html.touch .keys, html.touch #padcfgbtn { display: none !important }   /* the thumb controls live there */
+  html.touch #dash { transform: translateX(-50%) scale(.62); transform-origin: bottom center; bottom: 4px }
+  html.touch #mini { transform: scale(.6); transform-origin: top right }
+  html.touch #tower { top: 110px; transform: scale(.8); transform-origin: top right }
+  html.touch #lapbox { min-width: 0; padding: 4px 12px; transform: translateX(-50%) scale(.8); transform-origin: top center; top: 4px }
+  html.touch #banner { font-size: 34px }
+  html.touch #menubtn kbd { display: none }
+  #rotate { display: none }
+  @media (orientation: portrait) { html.touch #rotate { display: grid; position: fixed; inset: 0; z-index: 3; place-items: center; background: #05070bee; font: 800 20px system-ui; color: #fff; text-align: center } }
+  @media (max-width: 820px), (max-height: 500px) {
+    #menu .grid, #menu .grid.two { grid-template-columns: 1fr !important }
+    #menu h1 { font-size: 36px } #menu .acts { flex-wrap: wrap; gap: 6px } #menu .go { padding: 9px 20px; font-size: 17px } #menu .sec { padding: 8px 10px; font-size: 13px }
+    #menu .wrap { max-height: 100dvh; padding: 10px 0 0; touch-action: pan-y }
+    #menu .acts { position: sticky; bottom: 0; z-index: 1; background: #05070b; box-shadow: 0 -10px 14px #05070b; padding: 6px 0 8px; margin-top: 10px }   /* DRIVE always in reach */
+  }
   #setup { position: fixed; inset: 0; background: #000e; display: none; place-items: center; text-align: center; z-index: 6 }
   #pick { max-width: 92vw; max-height: 82vh; cursor: crosshair; touch-action: none }
   #tel { position: fixed; inset: 24px; background: #0b0d10f2; border-radius: 8px; display: none; grid-template-columns: 300px 1fr; gap: 12px; padding: 12px; z-index: 5 }
@@ -100,6 +133,7 @@
 <div id="tower" class="box num"></div>
 <div id="padchip"></div>
 <div id="banner"></div>
+<div id="rotate">📱↻<br>Turn your phone sideways to drive</div>
 <div id="analysis" class="box"></div>
 <div id="tel"><div class="list" id="tlist"></div><div class="main"><div id="thead"></div><canvas id="tchart"></canvas><div id="tinfo"></div></div></div>
 <div id="setup"><div>
@@ -116,6 +150,7 @@
       <div class="f">Mode <select id="mode" data-nav><option value="practice">Practice</option><option value="session">Rental session · 10 min</option><option value="quali">Qualifying + race</option><option value="race">Race · 5 laps</option></select></div>
       <div class="f">Opponents <select id="nbots" data-nav><option value="0">None · players only</option><option value="3" selected>3 bots</option><option value="5">5 bots</option><option value="7">7 bots</option></select></div>
       <div class="f">Difficulty <select id="level" data-nav><option value="0.85">Easy</option><option value="0.93" selected>Medium</option><option value="1">Hard</option></select></div>
+      <div class="f" id="touchrow">Touch controls <select id="touchmode" data-nav><option value="wheel">Steering wheel</option><option value="arrows">Arrows ◀ ▶</option><option value="tilt">Tilt the phone</option></select></div>
       <div class="f">Weather <select id="wx" data-nav><option value="dry">Dry</option><option value="wet">Wet</option></select></div>
       <button class="tg" data-nav data-t="night">Time of day <i></i></button>
       <button class="tg" data-nav data-t="cam">Camera <i></i></button>
@@ -226,6 +261,7 @@
 <script src="bots.js"></script>
 <script src="net.js"></script>
 <script src="analysis.js"></script>
+<script src="touch.js"></script>
 <script src="assets/kart/kart-model.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }</script>
 <script type="module">
@@ -407,7 +443,7 @@ function groundTexture() {
 
 // ================= three.js scene =================
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setPixelRatio(Math.min(TOUCH.on ? 1.5 : 2, devicePixelRatio));   // phones: fewer pixels, steadier frame rate
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
@@ -867,7 +903,7 @@ function recordLap() {
   const lap = { n: laps.n, time: +laps.last.toFixed(3), sectors: lastStats.sectors.map(x => +x.toFixed(3)),
     segs: lastStats.segs.map(s => +s.time.toFixed(3)), tele: perMetre(lapLog, track.N, laps.last), date: new Date().toISOString(), valid: laps.lastValid !== false };
   logData('lap', { ...lap, track: T.def?.id ?? 'custom', rev: !!$('dir').value, kart: P.id, kartNo: PM.no ?? null, mode: $('mode').value, race: !!race,
-    wet, night, online: net?.code ?? null, field: racers().length, level: +$('level').value, input: padGp ? 'pad' : 'kb', angel: angel ? +angel.time.toFixed(3) : null, N: track.N,
+    wet, night, online: net?.code ?? null, field: racers().length, level: +$('level').value, input: padGp ? 'pad' : TOUCH.on ? 'touch-' + TOUCH.mode : 'kb', angel: angel ? +angel.time.toFixed(3) : null, N: track.N,
     xy: D.rec.map(r => [+r[0].toFixed(2), +r[1].toFixed(2), +r[2].toFixed(2)]) });   // the driven path, every metre (lines.html)
   if (!raceRec || raceRec.saved) startRaceRec();   // own track: the racing line only exists after the first lap
   Object.assign(raceRec, { reaction: race?.react ?? null, penalty: me.pen, jump: !!race?.jump });
@@ -1240,7 +1276,12 @@ const TOGGLES = { night: toggleNight, cam: () => toggleCam(), line: () => toggle
   sound: () => muted = !muted, fs: () => toggleFS(), minitel: () => { showMiniTel = !showMiniTel; localStorage.setItem('kartsim:minitel', showMiniTel ? 'on' : 'off'); } };
 for (const b of document.querySelectorAll('#menu .tg')) b.onclick = () => { TOGGLES[b.dataset.t](); syncMenu(); };
 addEventListener('fullscreenchange', syncMenu);
-$('drive').onclick = () => { if (!document.fullscreenElement && !$('drive').dataset.once) { $('drive').dataset.once = 1; toggleFS(); } closeMenu(); };
+$('drive').onclick = () => {
+  if (!document.fullscreenElement && !$('drive').dataset.once) { $('drive').dataset.once = 1; toggleFS(); if (TOUCH.on) screen.orientation?.lock?.('landscape').catch(() => {}); }
+  TOUCH.permit?.();   // iOS only lets a tap ask for tilt; also re-centres tilt
+  closeMenu();
+};
+$('touchmode').value = TOUCH.mode; $('touchmode').onchange = e => TOUCH.setMode(e.target.value);
 $('restart').onclick = () => { reset(); closeMenu(); };
 $('menubtn').onclick = e => { openMenu(); e.target.blur(); };
 function menuPad(tap, gp) {   // D-pad focus, left/right changes a select, A presses, B / Start closes
@@ -1942,16 +1983,17 @@ function readPad() {
 const kbPedal = { throttle: 0, brake: 0 };
 const ramp = (v, held, up, down, dt) => held ? Math.min(1, v + up * dt) : Math.max(0, v - down * dt);
 function input(dt) {
-  kbPedal.throttle = ramp(kbPedal.throttle, keys.ArrowUp || keys.KeyW, 2.5, 6, dt);
-  kbPedal.brake = ramp(kbPedal.brake, keys.ArrowDown || keys.KeyS || keys.Space, 1.7, 8, dt);
+  kbPedal.throttle = ramp(kbPedal.throttle, keys.ArrowUp || keys.KeyW || TOUCH.gas, 2.5, 6, dt);
+  kbPedal.brake = ramp(kbPedal.brake, keys.ArrowDown || keys.KeyS || keys.Space || TOUCH.brake, 1.7, 8, dt);   // touch pedals ramp like keys: tap = light
   const kb = {
     steer: (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0),
     throttle: kbPedal.throttle,
     brake: kbPedal.brake, assist: true,   // on/off keys: physics softens the lock at speed
   };
+  if (TOUCH.on) { const t = TOUCH.read(dt); if (!kb.steer && t.steer) kb.steer = t.steer; }   // analog, but keeps the keyboard assist: a thumb flick to full lock would spin it
   const pad = readPad();
   if (!pad) return kb;
-  return { steer: kb.steer || pad.steer, assist: !!kb.steer, throttle: Math.max(kb.throttle, pad.throttle), brake: Math.max(kb.brake, pad.brake) };
+  return { steer: kb.steer || pad.steer, assist: kb.steer ? kb.assist : false, throttle: Math.max(kb.throttle, pad.throttle), brake: Math.max(kb.brake, pad.brake) };
 }
 
 function toggleLine() { showLine = !showLine; lineGroup.children.forEach(o => o.visible = showLine); }
